@@ -1,7 +1,7 @@
 # Land — GdR play-by-chat in stile DnD con automazioni
 
-Nucleo del gioco: regole, motore dei dadi, database locale e comandi da chat.
-È la base su cui poggeranno il bot di chat e l'app mobile.
+Nucleo del gioco (regole, dadi, database locale, comandi da chat) e server di chat
+in tempo reale con stanze, master e giocatori. È la base su cui poggerà l'app mobile.
 
 ## Requisiti
 
@@ -11,9 +11,10 @@ Nucleo del gioco: regole, motore dei dadi, database locale e comandi da chat.
 
 ```bash
 npm install
-npm run db:reset   # crea data/land.db con regole e 4 personaggi di esempio
-npm run demo       # simula una piccola sessione di gioco in chat
-npm test           # 63 test automatici
+npm run db:reset   # crea data/land.db con regole, 4 personaggi e una stanza di prova
+npm run server     # avvia il server di chat su http://localhost:3000
+npm run demo       # simula una piccola sessione di gioco in chat (senza server)
+npm test           # 84 test automatici
 npm run typecheck  # controllo dei tipi TypeScript
 ```
 
@@ -21,6 +22,63 @@ Il database locale è `data/land.db` (escluso da git). Si può aprire con qualsi
 visualizzatore SQLite, ad esempio [DB Browser for SQLite](https://sqlitebrowser.org).
 `npm run demo` riusa il database esistente, quindi i PF e i PE si accumulano tra un'esecuzione e l'altra;
 `npm run db:reset` riparte da zero.
+
+## Server di chat in tempo reale
+
+`npm run server` avvia HTTP + WebSocket sulla porta 3000 (variabili `PORT` e `DB_PATH` per cambiarle).
+Aprendo http://localhost:3000 c'è una **chat di prova nel browser**: dopo `npm run db:reset` si entra come
+`Master` oppure `Giocatore1`…`Giocatore4`, password `prova1234`, tutti già nella stanza "Taverna del Drago".
+Apri due finestre (una da master, una da giocatore) per vedere i messaggi arrivare in tempo reale.
+
+**Come funziona**
+
+- Ogni stanza ha un **master** (chi la crea) e dei **giocatori**, che entrano con un codice d'invito
+  e scelgono quale dei loro personaggi giocare. Un personaggio sta in una sola stanza alla volta.
+- Tutto ciò che succede è un **evento** salvato in `room_events` con un id crescente: messaggi, narrazione
+  del master, comandi con il loro risultato, ingressi e uscite. Riconnettendosi, il client chiede solo
+  gli eventi dopo l'ultimo che ha visto.
+- I comandi `/...` sono **eseguiti dal server**, che tira i dadi e aggiorna PF, slot e PE: il client non
+  può barare. Dopo ogni comando il server manda a tutti le schede dei personaggi cambiati.
+- Un invio con `clientId` già visto non viene rieseguito (niente doppi danni se la rete ripete il messaggio).
+- Password salvate con scrypt; dei token di accesso si salva solo l'hash. Limite di messaggi al secondo
+  per connessione, controllo "connessione viva" ogni 30 secondi, messaggi validati con Zod.
+
+**Master e giocatori**
+
+| Chi | Scrive | Effetto |
+| --- | --- | --- |
+| Giocatore | testo | parla come il suo personaggio |
+| Giocatore | `/prova`, `/lancia`, `/tira`... | comando sul proprio personaggio; `@Nome` solo per personaggi della stanza |
+| Master | testo | narrazione |
+| Master | `@Nome /comando` | comando per quel personaggio, es. `@Brunilde /danni 7`, `@Elandor /pe 300` |
+| Master | `/tira 2d6` | tiro pubblico senza personaggio |
+| Tutti | `/segreto 1d20` | tiro visibile solo a chi tira e al master |
+
+`/pe` e `/riposo` li può usare solo il master. Gli errori di un comando li vede solo chi l'ha scritto.
+
+**API HTTP** (JSON; dopo l'accesso header `Authorization: Bearer <token>`)
+
+| Metodo e percorso | A cosa serve |
+| --- | --- |
+| `POST /api/registrati`, `POST /api/accedi` | `{nome, password}` → `{user, token}` |
+| `POST /api/esci` | invalida il token |
+| `GET /api/io` | utente, sue stanze e suoi personaggi |
+| `GET /api/regole` | classi, abilità e incantesimi (per creare il personaggio) |
+| `POST /api/personaggi` | `{nome, classe, caratteristiche, classeArmatura, abilita, incantesimi}` |
+| `POST /api/stanze` | `{nome}`: crea una stanza, chi la crea è master |
+| `POST /api/stanze/entra` | `{codice}`: entra con il codice d'invito |
+| `GET /api/stanze/:id` | membri, personaggi, ultimi eventi, utenti online |
+| `GET /api/stanze/:id/eventi?dopo=N` | eventi visibili all'utente dopo l'id N |
+| `POST /api/stanze/:id/personaggio` | `{personaggio}`: con quale personaggio giocare |
+| `POST /api/stanze/:id/scrivi` | `{testo, clientId?}`: come il WebSocket, utile per bot e test |
+| `POST /api/stanze/:id/lascia` | esce dalla stanza |
+
+**WebSocket** su `ws://localhost:3000/ws?token=<token>`, messaggi JSON:
+
+- dal client: `{type:"entra", stanza, dopo?}`, `{type:"scrivi", stanza, testo, clientId?}`,
+  `{type:"scrivendo", stanza}`, `{type:"esci", stanza}`, `{type:"ping"}`
+- dal server: `benvenuto`, `stanza` (stato completo), `evento`, `personaggio` (scheda aggiornata),
+  `presenza` (chi è online), `scrivendo`, `inviato` (conferma di un `clientId`), `errore`, `pong`
 
 ## Struttura
 
@@ -35,6 +93,14 @@ src/
   game/
     service.ts   automazioni: salita di livello, slot, danni/cure al bersaglio, riposo, registro
     commands.ts  comandi testuali per la chat
+  server/
+    auth.ts      password (scrypt), token, codici d'invito
+    rooms.ts     utenti, stanze, membri ed eventi nel database
+    chat.ts      logica della chat: permessi master/giocatore, comandi, eventi (senza rete)
+    protocol.ts  formato dei messaggi WebSocket
+    app.ts       server HTTP + WebSocket
+    main.ts      avvio (npm run server)
+public/        chat di prova nel browser
 scripts/       db:reset e demo
 test/          test con Vitest
 ```
@@ -64,6 +130,8 @@ test/          test con Vitest
 ## Scelte tecniche
 
 - **TypeScript su Node.js**: lo stesso codice delle regole potrà girare nel server, nel bot e nell'app mobile (React Native / Expo).
+- **Server senza framework**: `node:http` più la libreria `ws` e `zod` per validare. Node esegue un comando
+  alla volta e SQLite è sincrono, quindi due comandi sullo stesso personaggio non si accavallano mai.
 - **SQLite locale** per sviluppo e test; lo schema è SQL standard e si potrà portare su PostgreSQL alla pubblicazione.
 - **Dadi con generatore iniettabile**: i test usano un seme fisso, così i risultati sono riproducibili.
 

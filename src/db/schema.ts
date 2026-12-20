@@ -81,4 +81,58 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX game_log_character ON game_log(character_id, id);
   `,
+
+  /* 2: utenti, stanze di gioco e registro eventi della chat */ `
+  CREATE TABLE users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,                 -- scrypt: sale:hash in esadecimale
+    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  -- Si salva solo l'hash SHA-256 del token: chi legge il database non può impersonare nessuno.
+  CREATE TABLE auth_tokens (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  ALTER TABLE characters ADD COLUMN owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+
+  CREATE TABLE rooms (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    name           TEXT NOT NULL,
+    invite_code    TEXT NOT NULL UNIQUE,
+    created_by     INTEGER NOT NULL REFERENCES users(id),
+    created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE room_members (
+    room_id      INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role         TEXT NOT NULL CHECK (role IN ('master','giocatore')),
+    character_id INTEGER REFERENCES characters(id) ON DELETE SET NULL,
+    joined_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (room_id, user_id)
+  );
+  -- Un personaggio sta in una sola stanza alla volta.
+  CREATE UNIQUE INDEX room_members_character ON room_members(character_id) WHERE character_id IS NOT NULL;
+
+  -- Ogni cosa che succede nella stanza è un evento immutabile con un id crescente:
+  -- i client si risincronizzano chiedendo "gli eventi dopo l'id N".
+  CREATE TABLE room_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_id      INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    user_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    character_id INTEGER REFERENCES characters(id) ON DELETE SET NULL,
+    kind         TEXT NOT NULL CHECK (kind IN ('messaggio','narrazione','comando','sistema')),
+    input        TEXT,               -- il testo scritto, per i comandi
+    text         TEXT NOT NULL,      -- cosa mostrare in chat
+    visible_to   INTEGER REFERENCES users(id),  -- NULL = tutti; altrimenti solo quell'utente e il master
+    client_id    TEXT,               -- id scelto dal client per non eseguire due volte lo stesso invio
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX room_events_room ON room_events(room_id, id);
+  CREATE UNIQUE INDEX room_events_client ON room_events(room_id, user_id, client_id) WHERE client_id IS NOT NULL;
+  `,
 ];
