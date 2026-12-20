@@ -102,7 +102,11 @@ describe("combattimento sul server", () => {
     for (const [t, nome] of [[anna, "Ada"], [bruno, "Bor"]] as const) {
       await http("/api/personaggi", {
         token: t,
-        body: { nome, classe: "guerriero", caratteristiche: { FOR: 14, DES: 12, COS: 14, INT: 10, SAG: 10, CAR: 10 }, classeArmatura: 16, abilita: [] },
+        body: {
+          nome, classe: "guerriero", background: "soldato",
+          caratteristiche: { FOR: 15, DES: 13, COS: 14, INT: 8, SAG: 12, CAR: 10 }, aumenti: { FOR: 1, DES: 1, COS: 1 },
+          armatura: "cotta-di-maglia", abilita: ["percezione", "storia"],
+        },
       });
       await http("/api/stanze/entra", { token: t, body: { codice: room.inviteCode } });
     }

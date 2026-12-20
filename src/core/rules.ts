@@ -1,4 +1,4 @@
-// Regole di gioco pure (nessun I/O). Ispirate alla 5ª edizione (SRD 5.1, CC-BY-4.0).
+// Regole di gioco pure (nessun I/O). Basate sull'SRD 5.2.1 (CC-BY-4.0).
 import { type Advantage, type D20Result, type Rng, defaultRng, roll, rollD20, doubleDice } from "./dice.js";
 import type { Ability, AbilityScores, Character, CharacterClass, Skill, Spell } from "./types.js";
 
@@ -60,27 +60,35 @@ export function spellSlotsFor(cls: CharacterClass, level: number): number[] {
   assertLevel(level);
   if (cls.casterType === "completo") return [...FULL_CASTER_SLOTS[level]!];
   if (cls.casterType === "mezzo") {
-    // I mezzi incantatori (es. Paladino) usano la tabella al livello dimezzato, da liv. 2.
-    if (level < 2) return [];
+    // SRD 5.2: i mezzi incantatori (es. Paladino) lanciano già dal 1° livello (2 slot)
+    // e seguono la tabella completa al livello dimezzato per eccesso: 1→[2], 3→[3], 5→[4,2].
     return [...FULL_CASTER_SLOTS[Math.ceil(level / 2)]!];
   }
   return [];
 }
 
-/** Punti ferita: massimo del dado al 1° livello, poi media arrotondata per eccesso. */
+/**
+ * Punti ferita (SRD 5.2): al 1° livello il massimo del dado vita + COS;
+ * a ogni livello successivo il valore fisso (d6→4, d8→5, d10→6, d12→7) + COS,
+ * con almeno 1 PF guadagnato per livello.
+ */
 export function maxHitPoints(cls: CharacterClass, level: number, con: number): number {
   assertLevel(level);
   const conMod = abilityModifier(con);
-  const average = cls.hitDie / 2 + 1;
-  const hp = cls.hitDie + conMod + (level - 1) * (average + conMod);
-  return Math.max(level, hp); // almeno 1 PF per livello
+  const fixed = cls.hitDie / 2 + 1;
+  const first = Math.max(1, cls.hitDie + conMod);
+  return first + (level - 1) * Math.max(1, fixed + conMod);
 }
 
-/** Punteggi della "schiera standard" e del point buy. */
+/** Punteggi della "schiera standard" (costa esattamente 27 punti nel point buy). */
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8] as const;
 
-const POINT_BUY_COST: Record<number, number> = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
+/** Costo di ogni punteggio nel point buy dell'SRD 5.2: si parte da 8, massimo 15. */
+export const POINT_BUY_COST: Readonly<Record<number, number>> = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
+/** Punti totali da spendere sulle caratteristiche alla creazione. */
 export const POINT_BUY_BUDGET = 27;
+export const POINT_BUY_MIN = 8;
+export const POINT_BUY_MAX = 15;
 
 export function pointBuyCost(scores: AbilityScores): number {
   return Object.values(scores).reduce((sum, s) => {
@@ -130,9 +138,17 @@ export function abilityCheck(c: Character, ability: Ability, opts: CheckOptions 
   return check(`Prova di ${ability}`, abilityModifier(c.abilities[ability]), opts);
 }
 
+/** Modificatore di abilità: caratteristica + competenza (doppia con la Maestria). */
 export function skillModifier(c: Character, skill: Skill): number {
   const base = abilityModifier(c.abilities[skill.ability]);
-  return c.skillProficiencies.includes(skill.id) ? base + proficiencyBonus(c.level) : base;
+  if (!c.skillProficiencies.includes(skill.id)) return base;
+  const pb = proficiencyBonus(c.level);
+  return base + (c.expertise?.includes(skill.id) ? 2 * pb : pb);
+}
+
+/** Percezione passiva: 10 + modificatore di Saggezza (Percezione). */
+export function passivePerception(c: Character, perception: Skill): number {
+  return 10 + skillModifier(c, perception);
 }
 
 export function skillCheck(c: Character, skill: Skill, opts: CheckOptions = {}): CheckResult {

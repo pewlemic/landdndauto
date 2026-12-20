@@ -49,6 +49,11 @@
   .stats { display:grid; grid-template-columns: repeat(6, 1fr); gap:6px; text-align:center; margin:10px 0; }
   .stats div { border:1px solid var(--line); border-radius:8px; padding:4px; }
   .stats b { display:block; font-size:18px; }
+  .abil { display:grid; grid-template-columns: 1fr 32px 34px 32px 60px 60px; gap:6px; align-items:center; padding:3px 0; }
+  .abil button { padding:2px 0; }
+  .abil b { text-align:center; }
+  .points { font-weight:700; }
+  .points.zero { color:var(--accent); }
   .big { font-size:17px; padding:10px 18px; }
   #status, #typing { color:var(--muted); font-size:13px; }
   .hidden { display:none !important; }
@@ -95,17 +100,36 @@
         <div class="grid" style="grid-template-columns: 2fr 1fr 1fr;">
           <label>Nome<input id="pg-name" required maxlength="40" placeholder="es. Thalia"></label>
           <label>Classe<select id="pg-class"></select></label>
-          <label>Classe armatura<input id="pg-ac" type="number" min="1" max="30" value="12"></label>
+          <label>Background<select id="pg-bg"></select></label>
         </div>
         <p id="pg-class-info" class="muted"></p>
+        <p id="pg-bg-info" class="muted"></p>
       </div>
       <div class="card">
-        <h3>Caratteristiche <button type="button" id="pg-roll" class="link">🎲 tira 4d6</button> <button type="button" id="pg-std" class="link">schiera standard</button></h3>
-        <div class="grid" id="pg-scores"></div>
-        <p id="pg-hp" class="muted"></p>
+        <h3>Caratteristiche · punti da spendere: <span id="pg-points" class="points"></span>
+          <button type="button" id="pg-std" class="link">schiera standard</button> <button type="button" id="pg-reset" class="link">azzera</button></h3>
+        <p class="muted">Point buy dell'SRD 5.2: ogni caratteristica parte da 8 e arriva al massimo a 15 (9→1 punto, 13→5, 14→7, 15→9).
+          Poi il background aggiunge +2 e +1, oppure +1 a tre caratteristiche.</p>
+        <div class="abil muted"><span></span><span></span><span>base</span><span></span><span>bonus</span><span>totale</span></div>
+        <div id="pg-scores"></div>
+        <div class="grid" style="grid-template-columns: 1fr 1fr 1fr; margin-top:8px;">
+          <label>Aumenti del background<select id="pg-bonus-mode"><option value="21">+2 e +1</option><option value="111">+1 a tutte e tre</option></select></label>
+          <label id="pg-plus2-l">+2 a<select id="pg-plus2"></select></label>
+          <label id="pg-plus1-l">+1 a<select id="pg-plus1"></select></label>
+        </div>
       </div>
-      <div class="card"><h3 id="pg-skills-title">Abilità</h3><div class="chips" id="pg-skills"></div></div>
-      <div class="card hidden" id="pg-spells-card"><h3 id="pg-spells-title">Incantesimi</h3><div class="chips" id="pg-spells"></div></div>
+      <div class="card">
+        <h3>Equipaggiamento e numeri</h3>
+        <div class="grid" style="grid-template-columns: 2fr 1fr;">
+          <label>Armatura<select id="pg-armor"></select></label>
+          <label id="pg-shield-l" style="flex-direction:row; align-items:center; gap:6px; margin-top:18px;"><input type="checkbox" id="pg-shield"> Scudo (+2 CA)</label>
+        </div>
+        <p id="pg-derived"></p>
+      </div>
+      <div class="card"><h3 id="pg-skills-title">Abilità</h3><p id="pg-bg-skills" class="muted"></p><div class="chips" id="pg-skills"></div></div>
+      <div class="card hidden" id="pg-exp-card"><h3 id="pg-exp-title">Maestria</h3><p class="muted">Raddoppia il bonus di competenza in queste abilità.</p><div class="chips" id="pg-exp"></div></div>
+      <div class="card hidden" id="pg-cantrips-card"><h3 id="pg-cantrips-title">Trucchetti</h3><div class="chips" id="pg-cantrips"></div></div>
+      <div class="card hidden" id="pg-spells-card"><h3 id="pg-spells-title">Incantesimi di 1° livello</h3><div class="chips" id="pg-spells"></div></div>
       <button class="big">Crea il personaggio</button>
       <span id="pg-err" class="err"></span>
     </form>
@@ -241,29 +265,94 @@ function renderPgCard() {
   if (!rules) api("/api/regole").then((r) => { rules = r; renderPgCard(); }).catch(() => {});
 }
 
+// ---------- Creazione: regole dell'SRD 5.2 (il server ricontrolla tutto) ----------
 let scores = {};
+const STD = [15, 14, 13, 12, 10, 8];
 function assignScores(values, primary) {
   const sorted = [...values].sort((a, b) => b - a);
   const order = [primary, ...(primary === "COS" ? [] : ["COS"]), ...ABIL.filter((a) => a !== primary && a !== "COS")];
-  const out = {}; order.forEach((a, i) => (out[a] = sorted[i] ?? 10)); return out;
+  const out = {}; order.forEach((a, i) => (out[a] = sorted[i] ?? 8)); return out;
 }
-function roll4d6() {
-  const r = () => 1 + Math.floor(Math.random() * 6);
-  return Array.from({ length: 6 }, () => { const d = [r(), r(), r(), r()].sort((a, b) => b - a); return d[0] + d[1] + d[2]; });
-}
+const cost = (v) => rules.pointBuy.costi[v];
+const spent = () => ABIL.reduce((n, a) => n + cost(scores[a]), 0);
+const left = () => rules.pointBuy.punti - spent();
 const currentClass = () => rules.classi.find((c) => c.id === $("pg-class").value);
+const currentBg = () => rules.background.find((b) => b.id === $("pg-bg").value);
+const skillName = (id) => rules.abilita.find((s) => s.id === id)?.name ?? id;
+const checked = (id) => [...$(id).querySelectorAll("input:checked")].map((i) => i.value);
+
+function bonuses() {
+  const bg = currentBg(), out = {};
+  if ($("pg-bonus-mode").value === "111") bg.abilities.forEach((a) => (out[a] = 1));
+  else { out[$("pg-plus2").value] = 2; out[$("pg-plus1").value] = 1; }
+  return out;
+}
+const finalScore = (a) => scores[a] + (bonuses()[a] ?? 0);
+
+function fillSelect(sel, items) {
+  const keep = sel.value; sel.textContent = "";
+  for (const [v, t] of items) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.append(o); }
+  if (items.some(([v]) => v === keep)) sel.value = keep;
+}
 
 async function setupCreation() {
   if (!rules) rules = await api("/api/regole");
   const sel = $("pg-class");
   if (!sel.options.length) {
-    for (const c of rules.classi) { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.append(o); }
-    sel.addEventListener("change", () => { scores = assignScores([15, 14, 13, 12, 10, 8], currentClass().primaryAbility); renderCreation(); });
-    $("pg-roll").addEventListener("click", () => { scores = assignScores(roll4d6(), currentClass().primaryAbility); renderCreation(); });
-    $("pg-std").addEventListener("click", () => { scores = assignScores([15, 14, 13, 12, 10, 8], currentClass().primaryAbility); renderCreation(); });
-    scores = assignScores([15, 14, 13, 12, 10, 8], currentClass().primaryAbility);
+    fillSelect(sel, rules.classi.map((c) => [c.id, c.name]));
+    fillSelect($("pg-bg"), rules.background.map((b) => [b.id, b.name]));
+    sel.addEventListener("change", () => { scores = assignScores(STD, currentClass().primaryAbility); renderCreation(); });
+    $("pg-bg").addEventListener("change", renderCreation);
+    $("pg-std").addEventListener("click", () => { scores = assignScores(STD, currentClass().primaryAbility); renderScores(); });
+    $("pg-reset").addEventListener("click", () => { for (const a of ABIL) scores[a] = rules.pointBuy.min; renderScores(); });
+    for (const id of ["pg-bonus-mode", "pg-plus2", "pg-plus1"]) $(id).addEventListener("change", () => { fixBonusSelects(); renderScores(); });
+    for (const id of ["pg-armor", "pg-shield"]) $(id).addEventListener("change", renderDerived);
+    scores = assignScores(STD, currentClass().primaryAbility);
   }
   renderCreation();
+}
+
+/** +2 e +1 vanno su due caratteristiche diverse del background. */
+function fixBonusSelects() {
+  const bg = currentBg(), three = $("pg-bonus-mode").value === "111";
+  $("pg-plus2-l").classList.toggle("hidden", three); $("pg-plus1-l").classList.toggle("hidden", three);
+  fillSelect($("pg-plus2"), bg.abilities.map((a) => [a, ABIL_NAMES[a]]));
+  const rest = bg.abilities.filter((a) => a !== $("pg-plus2").value);
+  fillSelect($("pg-plus1"), rest.map((a) => [a, ABIL_NAMES[a]]));
+}
+
+function renderScores() {
+  const box = $("pg-scores"); box.textContent = "";
+  const b = bonuses();
+  for (const a of ABIL) {
+    const row = document.createElement("div"); row.className = "abil";
+    const name = document.createElement("span"); name.textContent = ABIL_NAMES[a];
+    const minus = document.createElement("button"); minus.type = "button"; minus.textContent = "−"; minus.setAttribute("aria-label", "Diminuisci " + ABIL_NAMES[a]);
+    const val = document.createElement("b"); val.textContent = scores[a];
+    const plus = document.createElement("button"); plus.type = "button"; plus.textContent = "+"; plus.setAttribute("aria-label", "Aumenta " + ABIL_NAMES[a]);
+    minus.disabled = scores[a] <= rules.pointBuy.min;
+    plus.disabled = scores[a] >= rules.pointBuy.max || left() < cost(scores[a] + 1) - cost(scores[a]);
+    minus.addEventListener("click", () => { scores[a]--; renderScores(); });
+    plus.addEventListener("click", () => { scores[a]++; renderScores(); });
+    const bonus = document.createElement("span"); bonus.className = "muted"; bonus.textContent = b[a] ? "+" + b[a] : "";
+    const tot = document.createElement("span"); tot.textContent = `${finalScore(a)} (${fmt(mod(finalScore(a)))})`;
+    row.append(name, minus, val, plus, bonus, tot); box.append(row);
+  }
+  $("pg-points").textContent = `${left()} / ${rules.pointBuy.punti}`;
+  $("pg-points").classList.toggle("zero", left() === 0);
+  renderDerived();
+}
+
+function renderDerived() {
+  const cls = currentClass();
+  const armor = rules.armature.find((x) => x.id === $("pg-armor").value) ?? null;
+  const dex = mod(finalScore("DES"));
+  let ac = !armor ? 10 + dex : armor.dexCap === null ? armor.base + dex : armor.dexCap === 0 ? armor.base : armor.base + Math.min(dex, armor.dexCap);
+  if ($("pg-shield").checked) ac += rules.bonusScudo;
+  const hp = Math.max(1, cls.hitDie + mod(finalScore("COS")));
+  const saves = cls.savingThrows.map((a) => `${a} ${fmt(mod(finalScore(a)) + 2)}`).join(", ");
+  const warn = armor && armor.strength > finalScore("FOR") ? ` ⚠️ ${armor.name} richiede FOR ${armor.strength}: velocità −3 m` : "";
+  $("pg-derived").textContent = `CA ${ac} · PF ${hp} · Iniziativa ${fmt(dex)} · Competenza +2 · Tiri salvezza competenti: ${saves}${warn}`;
 }
 
 /** Spunte con un massimo: oltre il limite la nuova scelta viene annullata. */
@@ -281,38 +370,58 @@ function limitedChips(box, items, max, onChange) {
   onChange(0);
 }
 
+function renderExpertise() {
+  const cls = currentClass(), bg = currentBg(), n = cls.expertiseAtLevel1;
+  $("pg-exp-card").classList.toggle("hidden", n === 0);
+  if (!n) { $("pg-exp").textContent = ""; return; }
+  const owned = [...bg.skills, ...checked("pg-skills")];
+  limitedChips($("pg-exp"), owned.map((id) => ({ id, label: skillName(id) })), n, (k) => ($("pg-exp-title").textContent = `Maestria (${k}/${n})`));
+}
+
 function renderCreation() {
-  const cls = currentClass();
-  $("pg-class-info").textContent = `Dado vita d${cls.hitDie} · caratteristica principale ${ABIL_NAMES[cls.primaryAbility]} · tiri salvezza ${cls.savingThrows.join(", ")}${cls.spellcastingAbility ? " · lancia incantesimi con " + cls.spellcastingAbility : ""}`;
-  const grid = $("pg-scores"); grid.textContent = "";
-  for (const a of ABIL) {
-    const l = document.createElement("label"); l.textContent = `${ABIL_NAMES[a]} `;
-    const m = document.createElement("span");
-    const i = document.createElement("input"); i.type = "number"; i.min = 3; i.max = 18; i.value = scores[a];
-    const upd = () => { scores[a] = Math.max(3, Math.min(18, Number(i.value) || 10)); m.textContent = " modificatore " + fmt(mod(scores[a])); hp(); };
-    i.addEventListener("input", upd); l.append(i, m); grid.append(l); m.textContent = " modificatore " + fmt(mod(scores[a]));
-  }
-  const hp = () => { $("pg-hp").textContent = `Punti ferita al 1° livello: ${Math.max(1, cls.hitDie + mod(scores.COS))}`; };
-  hp();
-  const skills = cls.skillChoices.map((id) => ({ id, label: rules.abilita.find((s) => s.id === id)?.name ?? id }));
-  limitedChips($("pg-skills"), skills, cls.skillCount, (n) => ($("pg-skills-title").textContent = `Abilità (${n}/${cls.skillCount})`));
-  const maxLevel = cls.casterType === "completo" ? 1 : 0;
-  const spells = cls.casterType === "nessuno" ? [] : rules.incantesimi
-    .filter((s) => s.classes.includes(cls.id) && s.level <= maxLevel)
-    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
-    .map((s) => ({ id: s.id, label: `${s.name} (${s.level === 0 ? "trucchetto" : s.level + "° liv."})`, title: s.description }));
-  $("pg-spells-card").classList.toggle("hidden", spells.length === 0);
-  limitedChips($("pg-spells"), spells, 4, (n) => ($("pg-spells-title").textContent = `Incantesimi (${n}/4)`));
+  const cls = currentClass(), bg = currentBg();
+  $("pg-class-info").textContent = `Dado vita d${cls.hitDie} · caratteristica principale ${ABIL_NAMES[cls.primaryAbility]} · tiri salvezza ${cls.savingThrows.join(", ")}` +
+    ` · armature: ${cls.armorTraining.length ? cls.armorTraining.join(", ") : "nessuna"}${cls.spellcastingAbility ? " · lancia incantesimi con " + cls.spellcastingAbility : ""}`;
+  $("pg-bg-info").textContent = `${bg.name}: aumenta ${bg.abilities.join(", ")} · abilità ${bg.skills.map(skillName).join(", ")} · talento ${bg.feat} · ${bg.tool}`;
+  // Suggerimento: +2 sulla caratteristica principale (se il background la prevede), +1 sulla Costituzione.
+  const p2 = bg.abilities.includes(cls.primaryAbility) ? cls.primaryAbility : bg.abilities[0];
+  fillSelect($("pg-plus2"), bg.abilities.map((a) => [a, ABIL_NAMES[a]])); $("pg-plus2").value = p2;
+  fixBonusSelects();
+  const rest = bg.abilities.filter((a) => a !== p2);
+  $("pg-plus1").value = rest.includes("COS") ? "COS" : rest[0];
+
+  const armors = cls.startingArmor.map((id) => rules.armature.find((a) => a.id === id)).filter(Boolean);
+  fillSelect($("pg-armor"), [...armors.map((a) => [a.id, `${a.name} (CA ${a.dexCap === null ? a.base + " + DES" : a.dexCap === 0 ? a.base : a.base + " + DES max " + a.dexCap})`]), ["", "Nessuna armatura (10 + DES)"]]);
+  $("pg-armor").value = armors[0]?.id ?? "";
+  const canShield = cls.armorTraining.includes("scudo");
+  $("pg-shield-l").classList.toggle("hidden", !canShield);
+  $("pg-shield").checked = canShield && (cls.id === "chierico" || cls.id === "paladino");
+  renderScores();
+
+  $("pg-bg-skills").textContent = `Dal background: ${bg.skills.map(skillName).join(", ")}. Dalla classe scegline ${cls.skillCount}:`;
+  const skills = cls.skillChoices.filter((id) => !bg.skills.includes(id)).map((id) => ({ id, label: skillName(id) }));
+  limitedChips($("pg-skills"), skills, cls.skillCount, (n) => { $("pg-skills-title").textContent = `Abilità (${n}/${cls.skillCount})`; renderExpertise(); });
+
+  const mine = rules.incantesimi.filter((s) => s.classes.includes(cls.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const chip = (s) => ({ id: s.id, label: s.name, title: s.description });
+  const cantrips = mine.filter((s) => s.level === 0), lvl1 = mine.filter((s) => s.level === 1);
+  const nc = Math.min(cls.cantripsAtLevel1, cantrips.length), n1 = Math.min(cls.spellsAtLevel1, lvl1.length);
+  $("pg-cantrips-card").classList.toggle("hidden", nc === 0);
+  $("pg-spells-card").classList.toggle("hidden", n1 === 0);
+  limitedChips($("pg-cantrips"), cantrips.map(chip), nc, (n) => ($("pg-cantrips-title").textContent = `Trucchetti (${n}/${nc})`));
+  limitedChips($("pg-spells"), lvl1.map(chip), n1, (n) => ($("pg-spells-title").textContent = `Incantesimi di 1° livello preparati (${n}/${n1})`));
 }
 
 $("pg-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("pg-err").textContent = "";
-  const checked = (id) => [...$(id).querySelectorAll("input:checked")].map((i) => i.value);
   try {
     myPg = await api("/api/personaggi", {
-      nome: $("pg-name").value.trim(), classe: $("pg-class").value, caratteristiche: scores,
-      classeArmatura: Number($("pg-ac").value) || 10, abilita: checked("pg-skills"), incantesimi: checked("pg-spells"),
+      nome: $("pg-name").value.trim(), classe: $("pg-class").value, background: $("pg-bg").value,
+      caratteristiche: scores, aumenti: bonuses(),
+      armatura: $("pg-armor").value || null, scudo: !$("pg-shield-l").classList.contains("hidden") && $("pg-shield").checked,
+      abilita: checked("pg-skills"), maestria: checked("pg-exp"),
+      incantesimi: [...checked("pg-cantrips"), ...checked("pg-spells")],
     });
     $("pg-create").classList.add("hidden"); $("pg-confirm").classList.remove("hidden"); renderPgCard();
   } catch (err) { $("pg-err").textContent = err.message; }

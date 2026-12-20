@@ -43,14 +43,14 @@ describe("livelli", () => {
     expect(maxHitPoints(cls("guerriero"), 1, 14)).toBe(12);
     expect(maxHitPoints(cls("guerriero"), 5, 14)).toBe(12 + 4 * 8);
     expect(maxHitPoints(cls("mago"), 1, 8)).toBe(5);
-    expect(maxHitPoints(cls("mago"), 3, 3)).toBe(3); // minimo 1 PF per livello
+    expect(maxHitPoints(cls("mago"), 3, 3)).toBe(2 + 1 + 1); // minimo 1 PF per livello
   });
   it("assegna gli slot incantesimo per tipo di classe", () => {
     expect(spellSlotsFor(cls("guerriero"), 5)).toEqual([]);
     expect(spellSlotsFor(cls("mago"), 1)).toEqual([2]);
     expect(spellSlotsFor(cls("mago"), 5)).toEqual([4, 3, 2]);
     expect(spellSlotsFor(cls("mago"), 20)).toEqual([4, 3, 3, 3, 3, 2, 2, 1, 1]);
-    expect(spellSlotsFor(cls("paladino"), 1)).toEqual([]);
+    expect(spellSlotsFor(cls("paladino"), 1)).toEqual([2]); // SRD 5.2: il paladino lancia dal 1° livello
     expect(spellSlotsFor(cls("paladino"), 5)).toEqual([4, 2]);
   });
 });

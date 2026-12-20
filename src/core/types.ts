@@ -33,6 +33,30 @@ export interface CharacterClass {
   skillCount: number; // quante se ne scelgono
   casterType: CasterType;
   spellcastingAbility: Ability | null;
+  /** Armature che la classe sa indossare (SRD 5.2: "Armor Training"). */
+  armorTraining: ArmorTraining[];
+  /** Armature dei pacchetti di equipaggiamento iniziale della classe (id di ARMORS). */
+  startingArmor: string[];
+  /** Trucchetti conosciuti al 1° livello. */
+  cantripsAtLevel1: number;
+  /** Incantesimi di 1° livello preparati al 1° livello. */
+  spellsAtLevel1: number;
+  /** Abilità con Maestria al 1° livello (Ladro: 2). */
+  expertiseAtLevel1: number;
+}
+
+export type ArmorTraining = "leggera" | "media" | "pesante" | "scudo";
+
+/** Background dell'SRD 5.2: dà gli aumenti di caratteristica e 2 abilità. */
+export interface Background {
+  id: string;
+  name: string;
+  /** Le tre caratteristiche che il background può aumentare (+2/+1 oppure +1/+1/+1). */
+  abilities: [Ability, Ability, Ability];
+  /** Le due competenze in abilità che il background dà. */
+  skills: [string, string];
+  feat: string;
+  tool: string;
 }
 
 export type SpellSchool =
@@ -84,6 +108,13 @@ export interface Character {
   /** Slot rimasti per livello di incantesimo: indice 0 = 1° livello. */
   spellSlots: number[];
   createdAt: string;
+  /** Background scelto alla creazione (null per i personaggi creati a mano dal master). */
+  backgroundId?: string | null;
+  /** Armatura indossata (id di ARMORS) e scudo: servono a calcolare la CA. */
+  armorId?: string | null;
+  shield?: boolean;
+  /** Abilità con Maestria: raddoppiano il bonus di competenza. */
+  expertise?: string[];
 }
 
 export type NewCharacter = Omit<

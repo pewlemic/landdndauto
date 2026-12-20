@@ -1,6 +1,6 @@
-// Dati iniziali di gioco. Meccaniche ispirate all'SRD 5.1 (CC-BY-4.0);
+// Dati iniziali di gioco. Meccaniche dall'SRD 5.2.1 (CC-BY-4.0, Wizards of the Coast);
 // nomi e descrizioni sono riscritti in italiano per Land.
-import type { CharacterClass, Skill, Spell } from "../core/types.js";
+import type { Background, CharacterClass, Skill, Spell } from "../core/types.js";
 
 export const SKILLS: Skill[] = [
   { id: "acrobazia", name: "Acrobazia", ability: "DES" },
@@ -30,10 +30,15 @@ export const CLASSES: CharacterClass[] = [
     hitDie: 10,
     primaryAbility: "FOR",
     savingThrows: ["FOR", "COS"],
-    skillChoices: ["acrobazia", "addestrare-animali", "atletica", "storia", "intuizione", "intimidire", "percezione", "sopravvivenza"],
+    skillChoices: ["acrobazia", "addestrare-animali", "atletica", "storia", "intuizione", "intimidire", "persuasione", "percezione", "sopravvivenza"],
     skillCount: 2,
     casterType: "nessuno",
     spellcastingAbility: null,
+    armorTraining: ["leggera", "media", "pesante", "scudo"],
+    startingArmor: ["cotta-di-maglia", "cuoio-borchiato"],
+    cantripsAtLevel1: 0,
+    spellsAtLevel1: 0,
+    expertiseAtLevel1: 0,
   },
   {
     id: "ladro",
@@ -41,10 +46,15 @@ export const CLASSES: CharacterClass[] = [
     hitDie: 8,
     primaryAbility: "DES",
     savingThrows: ["DES", "INT"],
-    skillChoices: ["acrobazia", "atletica", "inganno", "intuizione", "intimidire", "indagare", "percezione", "intrattenere", "persuasione", "rapidita-di-mano", "furtivita"],
+    skillChoices: ["acrobazia", "atletica", "inganno", "intuizione", "intimidire", "indagare", "percezione", "persuasione", "rapidita-di-mano", "furtivita"],
     skillCount: 4,
     casterType: "nessuno",
     spellcastingAbility: null,
+    armorTraining: ["leggera"],
+    startingArmor: ["cuoio"],
+    cantripsAtLevel1: 0,
+    spellsAtLevel1: 0,
+    expertiseAtLevel1: 2,
   },
   {
     id: "mago",
@@ -52,10 +62,15 @@ export const CLASSES: CharacterClass[] = [
     hitDie: 6,
     primaryAbility: "INT",
     savingThrows: ["INT", "SAG"],
-    skillChoices: ["arcano", "storia", "intuizione", "indagare", "medicina", "religione"],
+    skillChoices: ["arcano", "storia", "intuizione", "indagare", "medicina", "natura", "religione"],
     skillCount: 2,
     casterType: "completo",
     spellcastingAbility: "INT",
+    armorTraining: [],
+    startingArmor: [],
+    cantripsAtLevel1: 3,
+    spellsAtLevel1: 4,
+    expertiseAtLevel1: 0,
   },
   {
     id: "chierico",
@@ -67,6 +82,11 @@ export const CLASSES: CharacterClass[] = [
     skillCount: 2,
     casterType: "completo",
     spellcastingAbility: "SAG",
+    armorTraining: ["leggera", "media", "scudo"],
+    startingArmor: ["giaco-di-maglia"],
+    cantripsAtLevel1: 3,
+    spellsAtLevel1: 4,
+    expertiseAtLevel1: 0,
   },
   {
     id: "bardo",
@@ -78,6 +98,11 @@ export const CLASSES: CharacterClass[] = [
     skillCount: 3,
     casterType: "completo",
     spellcastingAbility: "CAR",
+    armorTraining: ["leggera"],
+    startingArmor: ["cuoio"],
+    cantripsAtLevel1: 2,
+    spellsAtLevel1: 4,
+    expertiseAtLevel1: 0,
   },
   {
     id: "paladino",
@@ -89,7 +114,20 @@ export const CLASSES: CharacterClass[] = [
     skillCount: 2,
     casterType: "mezzo",
     spellcastingAbility: "CAR",
+    armorTraining: ["leggera", "media", "pesante", "scudo"],
+    startingArmor: ["cotta-di-maglia"],
+    cantripsAtLevel1: 0,
+    spellsAtLevel1: 2,
+    expertiseAtLevel1: 0,
   },
+];
+
+/** I quattro background dell'SRD 5.2.1. Talento, attrezzi ed equipaggiamento sono solo descrittivi per ora. */
+export const BACKGROUNDS: Background[] = [
+  { id: "accolito", name: "Accolito", abilities: ["INT", "SAG", "CAR"], skills: ["intuizione", "religione"], feat: "Iniziato alla magia (Chierico)", tool: "Strumenti da calligrafo" },
+  { id: "criminale", name: "Criminale", abilities: ["DES", "COS", "INT"], skills: ["rapidita-di-mano", "furtivita"], feat: "Allerta", tool: "Arnesi da scasso" },
+  { id: "sapiente", name: "Sapiente", abilities: ["COS", "INT", "SAG"], skills: ["arcano", "storia"], feat: "Iniziato alla magia (Mago)", tool: "Strumenti da calligrafo" },
+  { id: "soldato", name: "Soldato", abilities: ["FOR", "DES", "COS"], skills: ["atletica", "intimidire"], feat: "Attaccante selvaggio", tool: "Un set da gioco" },
 ];
 
 export const SPELLS: Spell[] = [
@@ -116,6 +154,64 @@ export const SPELLS: Spell[] = [
     castingTime: "1 azione", range: "Contatto", duration: "1 ora",
     description: "Un oggetto emette luce intensa in un raggio di 6 metri.",
     effectDice: null, effectType: "nessuno", saveAbility: null, attackRoll: false, classes: ["mago", "chierico", "bardo"],
+  },
+  {
+    id: "raggio-di-gelo", name: "Raggio di Gelo", level: 0, school: "invocazione",
+    castingTime: "1 azione", range: "18 m", duration: "Istantanea",
+    description: "Un raggio gelido colpisce la creatura e ne rallenta i movimenti.",
+    effectDice: "1d8", effectType: "danno", saveAbility: null, attackRoll: true, classes: ["mago"],
+  },
+  {
+    id: "mano-magica", name: "Mano Magica", level: 0, school: "evocazione",
+    castingTime: "1 azione", range: "9 m", duration: "1 minuto",
+    description: "Una mano spettrale fluttuante sposta piccoli oggetti, apre porte e contenitori.",
+    effectDice: null, effectType: "nessuno", saveAbility: null, attackRoll: false, classes: ["mago", "bardo"],
+  },
+  {
+    id: "illusione-minore", name: "Illusione Minore", level: 0, school: "illusione",
+    castingTime: "1 azione", range: "9 m", duration: "1 minuto",
+    description: "Crei un suono o l'immagine di un piccolo oggetto.",
+    effectDice: null, effectType: "nessuno", saveAbility: null, attackRoll: false, classes: ["mago", "bardo"],
+  },
+  {
+    id: "guida", name: "Guida", level: 0, school: "divinazione",
+    castingTime: "1 azione", range: "Contatto", duration: "Concentrazione, fino a 1 minuto",
+    description: "La creatura toccata aggiunge 1d4 a una prova di abilità a sua scelta.",
+    effectDice: null, effectType: "nessuno", saveAbility: null, attackRoll: false, classes: ["chierico"],
+    concentration: true, condition: "Guida",
+  },
+  {
+    id: "taumaturgia", name: "Taumaturgia", level: 0, school: "trasmutazione",
+    castingTime: "1 azione", range: "9 m", duration: "Fino a 1 minuto",
+    description: "Piccoli prodigi: voce tonante, fiamme che tremolano, porte che sbattono.",
+    effectDice: null, effectType: "nessuno", saveAbility: null, attackRoll: false, classes: ["chierico"],
+  },
+  {
+    id: "armatura-magica", name: "Armatura Magica", level: 1, school: "abiurazione",
+    castingTime: "1 azione", range: "Contatto", duration: "8 ore",
+    description: "Una creatura senza armatura ha CA 13 + Destrezza finché dura.",
+    effectDice: null, effectType: "nessuno", saveAbility: null, attackRoll: false, classes: ["mago"],
+    condition: "Armatura Magica (CA 13 + DES)",
+  },
+  {
+    id: "individuazione-del-magico", name: "Individuazione del Magico", level: 1, school: "divinazione",
+    castingTime: "1 azione", range: "Incantatore", duration: "Concentrazione, fino a 10 minuti",
+    description: "Percepisci la magia entro 9 metri e la sua aura.",
+    effectDice: null, effectType: "nessuno", saveAbility: null, attackRoll: false, classes: ["mago", "chierico", "bardo", "paladino"],
+    concentration: true, condition: "Individuazione del Magico",
+  },
+  {
+    id: "charme-su-persone", name: "Charme su Persone", level: 1, school: "ammaliamento",
+    castingTime: "1 azione", range: "9 m", duration: "1 ora",
+    description: "Un umanoide deve superare un TS su Saggezza o ti considera un amico.",
+    effectDice: null, effectType: "nessuno", saveAbility: "SAG", attackRoll: false, classes: ["mago", "bardo"],
+    condition: "Affascinato",
+  },
+  {
+    id: "onda-tonante", name: "Onda Tonante", level: 1, school: "invocazione",
+    castingTime: "1 azione", range: "Incantatore (cubo di 4,5 m)", duration: "Istantanea",
+    description: "Un'onda di forza tonante respinge le creature vicine.",
+    effectDice: "2d8", effectType: "danno", saveAbility: "COS", attackRoll: false, classes: ["mago", "bardo"],
   },
   {
     id: "dardo-incantato", name: "Dardo Incantato", level: 1, school: "invocazione",
