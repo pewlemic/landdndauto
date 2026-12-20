@@ -2,7 +2,8 @@
 // Ogni cosa scritta in una stanza diventa un evento salvato nel database; i comandi
 // (tiri, incantesimi, PE...) sono eseguiti qui, sul server, così nessun client può barare.
 import { DiceError } from "../core/dice.js";
-import type { Character } from "../core/types.js";
+import type { Character, NewCharacter } from "../core/types.js";
+import { transaction } from "../db/database.js";
 import { type CommandTarget, HELP, runCommand } from "../game/commands.js";
 import type { GameService } from "../game/service.js";
 import { NotFoundError } from "../db/repository.js";
@@ -117,14 +118,44 @@ export class ChatService {
     return room;
   }
 
+  /**
+   * Il giocatore entra con il codice d'invito e porta con sé il suo personaggio
+   * (ogni account ne ha uno solo, e il personaggio sta in una sola stanza alla volta).
+   */
   joinByCode(user: User, code: string): Room {
     const room = this.rooms.findRoomByCode(code);
     if (!room) throw new NotFoundError("Codice d'invito non valido");
-    if (!this.rooms.member(room.id, user.id)) {
-      this.rooms.addPlayer(room.id, user.id);
-      this.system(room.id, `${user.name} entra nella stanza`);
+    const m = this.rooms.member(room.id, user.id);
+    if (m && (m.role === "master" || m.characterId !== null)) return room;
+
+    const characterId = this.rooms.characterOf(user.id);
+    if (characterId === null) throw new ForbiddenError("Crea prima il tuo personaggio, poi potrai entrare nelle stanze");
+    const elsewhere = this.rooms.roomOfCharacter(characterId);
+    if (elsewhere && elsewhere.id !== room.id) {
+      throw new ForbiddenError(`Il tuo personaggio è già nella stanza "${elsewhere.name}": lasciala prima di entrare qui`);
     }
+    const c = this.game.repo.getCharacter(characterId);
+    transaction(this.rooms.db, () => {
+      this.rooms.addPlayer(room.id, user.id);
+      this.rooms.setMemberCharacter(room.id, user.id, characterId);
+    });
+    this.system(room.id, m ? `${user.name} gioca con ${c.name}` : `${user.name} entra nella stanza con ${c.name}`);
     return room;
+  }
+
+  /** Crea il personaggio dell'account. Ne è permesso uno solo. */
+  createCharacter(user: User, input: Omit<NewCharacter, "playerName">): Character {
+    if (this.rooms.characterOf(user.id) !== null) throw new ForbiddenError("Hai già un personaggio: ogni account ne ha uno solo");
+    // Tutto sincrono: tra il controllo qui sopra e l'assegnazione non può infilarsi un'altra richiesta.
+    const c = this.game.createCharacter({ ...input, playerName: user.name });
+    this.rooms.setCharacterOwner(c.id, user.id);
+    return c;
+  }
+
+  /** Il personaggio dell'account, o null se non l'ha ancora creato. */
+  characterOf(user: User): Character | null {
+    const id = this.rooms.characterOf(user.id);
+    return id === null ? null : this.game.repo.getCharacter(id);
   }
 
   leave(user: User, roomId: number): void {
@@ -132,17 +163,6 @@ export class ChatService {
     if (m.role === "master") throw new ForbiddenError("Il master non può lasciare la propria stanza");
     this.rooms.removeMember(roomId, user.id);
     this.system(roomId, `${user.name} lascia la stanza`);
-  }
-
-  /** Il giocatore sceglie con quale dei suoi personaggi gioca in questa stanza. */
-  chooseCharacter(user: User, roomId: number, characterId: number): Member {
-    const m = this.requireMember(user, roomId);
-    if (m.role === "master") throw new ForbiddenError("Il master non gioca un personaggio: usa @Nome /comando");
-    if (this.rooms.characterOwner(characterId) !== user.id) throw new ForbiddenError("Questo personaggio non è tuo");
-    this.rooms.setMemberCharacter(roomId, user.id, characterId);
-    const c = this.game.repo.getCharacter(characterId);
-    this.system(roomId, `${user.name} gioca con ${c.name}`);
-    return this.rooms.member(roomId, user.id)!;
   }
 
   requireMember(user: User, roomId: number): Member {
@@ -255,7 +275,7 @@ export class ChatService {
     if (combat) return combat;
     if (!player.characterId) {
       if (cmd === "tira" || cmd === "r") return this.roll(player, splitCommand(text).slice(1).join(""), text, false);
-      return this.privateNote(player, text, "⚠️ Scegli prima il personaggio con cui giocare in questa stanza");
+      return this.privateNote(player, text, "⚠️ Il tuo personaggio non è in questa stanza: esci e rientra con il codice d'invito");
     }
     return this.command(player, roomId, player.characterId, text, text);
   }

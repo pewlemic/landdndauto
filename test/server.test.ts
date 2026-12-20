@@ -112,23 +112,34 @@ describe("server di chat", () => {
     expect(room.status).toBe(201);
     roomId = room.body.id;
 
-    const join = await http("/api/stanze/entra", { token: playerToken, body: { codice: room.body.inviteCode } });
-    expect(join.body.inviteCode).toBeNull(); // i giocatori non vedono il codice
-    await http("/api/stanze/entra", { token: player2Token, body: { codice: room.body.inviteCode } });
+    // Senza personaggio non si entra come giocatore.
+    const noChar = await http("/api/stanze/entra", { token: playerToken, body: { codice: room.body.inviteCode } });
+    expect(noChar.status).toBe(403);
+    expect(noChar.body.errore).toMatch(/Crea prima il tuo personaggio/);
+    expect((await http("/api/io", { token: playerToken })).body.personaggio).toBeNull();
 
     const bad = await http("/api/personaggi", { token: playerToken, body: { ...character("Ugo"), abilita: ["arcano"] } });
     expect(bad.status).toBe(400);
     const created = await http("/api/personaggi", { token: playerToken, body: character("Kara") });
     expect(created.status).toBe(201);
     charId = created.body.id;
+    // Un solo personaggio per account.
+    const second = await http("/api/personaggi", { token: playerToken, body: character("Lia") });
+    expect(second.status).toBe(403);
+    expect(second.body.errore).toMatch(/già un personaggio/);
+    await http("/api/personaggi", { token: player2Token, body: character("Bruno il Rosso") });
 
-    expect((await http(`/api/stanze/${roomId}/personaggio`, { token: player2Token, body: { personaggio: charId } })).status).toBe(403);
-    const chosen = await http(`/api/stanze/${roomId}/personaggio`, { token: playerToken, body: { personaggio: charId } });
-    expect(chosen.body.characterName).toBe("Kara");
+    const join = await http("/api/stanze/entra", { token: playerToken, body: { codice: room.body.inviteCode } });
+    expect(join.body.inviteCode).toBeNull(); // i giocatori non vedono il codice
+    await http("/api/stanze/entra", { token: player2Token, body: { codice: room.body.inviteCode } });
+    // La scelta del personaggio per stanza non esiste più: si entra sempre con il proprio.
+    expect((await http(`/api/stanze/${roomId}/personaggio`, { token: playerToken, body: { personaggio: charId } })).status).toBe(404);
 
     const me = await http("/api/io", { token: playerToken });
-    expect(me.body.personaggi.map((c: any) => c.name)).toEqual(["Kara"]);
+    expect(me.body.personaggio).toMatchObject({ id: charId, name: "Kara" });
     expect(me.body.stanze[0]).toMatchObject({ name: "Cripta", role: "giocatore", inviteCode: null });
+    const state = await http(`/api/stanze/${roomId}`, { token: playerToken });
+    expect(state.body.membri.map((m: any) => m.characterName)).toEqual([null, "Kara", "Bruno il Rosso"]);
   });
 
   it("rifiuta il WebSocket senza token valido", async () => {
@@ -147,8 +158,8 @@ describe("server di chat", () => {
     const state = await master.next((m) => m.type === "stanza");
     expect(state.stanza.ruolo).toBe("master");
     expect(state.stanza.inviteCode).toMatch(/^[A-Z2-9]{6}$/);
-    expect(state.personaggi.map((c: any) => c.name)).toEqual(["Kara"]);
-    expect(state.eventi.map((e: any) => e.text)).toContain("Anna gioca con Kara");
+    expect(state.personaggi.map((c: any) => c.name)).toEqual(["Kara", "Bruno il Rosso"]);
+    expect(state.eventi.map((e: any) => e.text)).toContain("Anna entra nella stanza con Kara");
 
     anna.send({ type: "entra", stanza: roomId });
     bruno.send({ type: "entra", stanza: roomId });
@@ -184,10 +195,11 @@ describe("server di chat", () => {
     await anna.next((m) => m.type === "evento" && m.evento.text === "Senti un rumore.");
     expect(anna.messages.concat(bruno.messages).some((m) => m.evento?.id === secret.evento.id)).toBe(false);
 
-    // Un giocatore senza personaggio non può lanciare /prova.
+    // Ogni giocatore tira con il suo personaggio.
     bruno.send({ type: "scrivi", stanza: roomId, testo: "/prova atletica" });
     const err = await bruno.next((m) => m.type === "evento" && m.evento.input === "/prova atletica");
-    expect(err.evento.text).toContain("Scegli prima");
+    expect(err.evento).toMatchObject({ characterName: "Bruno il Rosso" });
+    expect(err.evento.text).toContain("Atletica");
 
     // "Sta scrivendo..." arriva agli altri.
     anna.send({ type: "scrivendo", stanza: roomId });

@@ -197,4 +197,15 @@ export const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   `,
+  /* 4: un solo personaggio per account */ `
+  -- Database creati prima di questa regola: ogni utente tiene il primo personaggio creato,
+  -- gli altri restano senza proprietario (e lasciano le stanze in cui giocavano).
+  UPDATE characters SET owner_user_id = NULL
+   WHERE owner_user_id IS NOT NULL
+     AND id <> (SELECT min(c2.id) FROM characters c2 WHERE c2.owner_user_id = characters.owner_user_id);
+  UPDATE room_members SET character_id = NULL
+   WHERE character_id IS NOT NULL
+     AND character_id NOT IN (SELECT id FROM characters WHERE owner_user_id = room_members.user_id);
+  CREATE UNIQUE INDEX characters_owner ON characters(owner_user_id) WHERE owner_user_id IS NOT NULL;
+  `,
 ];

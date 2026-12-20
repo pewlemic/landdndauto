@@ -71,9 +71,12 @@ export class RoomRepository {
     return token;
   }
 
-  // ---------- Personaggi degli utenti ----------
+  // ---------- Il personaggio dell'utente (uno solo per account) ----------
 
+  /** Assegna il personaggio all'utente. Ogni account ha al massimo un personaggio. */
   setCharacterOwner(characterId: number, userId: number): void {
+    const mine = this.characterOf(userId);
+    if (mine !== null && mine !== characterId) throw new ForbiddenError("Hai già un personaggio: ogni account ne ha uno solo");
     this.db.prepare("UPDATE characters SET owner_user_id = ? WHERE id = ?").run(userId, characterId);
   }
 
@@ -83,10 +86,18 @@ export class RoomRepository {
     return (r.owner_user_id as number | null) ?? null;
   }
 
-  characterIdsOf(userId: number): number[] {
-    return (this.db.prepare("SELECT id FROM characters WHERE owner_user_id = ? ORDER BY id").all(userId) as Row[]).map(
-      (r) => r.id as number,
-    );
+  /** L'id del personaggio dell'utente, o null se non l'ha ancora creato. */
+  characterOf(userId: number): number | null {
+    const r = this.db.prepare("SELECT id FROM characters WHERE owner_user_id = ?").get(userId) as Row | undefined;
+    return r ? (r.id as number) : null;
+  }
+
+  /** La stanza in cui il personaggio sta giocando adesso, se c'è. */
+  roomOfCharacter(characterId: number): Room | undefined {
+    const r = this.db
+      .prepare("SELECT r.* FROM rooms r JOIN room_members m ON m.room_id = r.id WHERE m.character_id = ?")
+      .get(characterId) as Row | undefined;
+    return r ? toRoom(r) : undefined;
   }
 
   // ---------- Stanze ----------

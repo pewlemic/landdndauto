@@ -24,14 +24,13 @@ interface Props {
   skills: Skill[];
   spells: Spell[];
   onBack: () => void;
-  onNewCharacter: () => void;
 }
 
 type Tab = "chat" | "scheda" | "turni" | "gruppo";
 
 const TAB_LABELS: Record<Tab, string> = { chat: "💬 Chat", scheda: "📜 Scheda", turni: "⚔️ Turni", gruppo: "🛡 Gruppo" };
 
-export function RoomScreen({ api, token, user, roomId, classes, skills, spells, onBack, onNewCharacter }: Props) {
+export function RoomScreen({ api, token, user, roomId, classes, skills, spells, onBack }: Props) {
   const room = useRoom(api, token, roomId);
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>("chat");
@@ -41,8 +40,6 @@ export function RoomScreen({ api, token, user, roomId, classes, skills, spells, 
   const [spellTarget, setSpellTarget] = useState<string | null>(null);
   const [numberAsk, setNumberAsk] = useState<QuickAction | null>(null);
   const [amount, setAmount] = useState("");
-  const [myCharacters, setMyCharacters] = useState<Character[] | null>(null);
-  const [chooseError, setChooseError] = useState<string | null>(null);
   const [pushStatus, setPushStatus] = useState<string | null>(null);
 
   const isMaster = room.info?.ruolo === "master";
@@ -69,9 +66,6 @@ export function RoomScreen({ api, token, user, roomId, classes, skills, spells, 
     return () => clearTimeout(t);
   }, [room.notice, room.clearNotice]);
 
-  useEffect(() => {
-    if (needsCharacter && myCharacters === null) api.me().then((r) => setMyCharacters(r.personaggi)).catch(() => setMyCharacters([]));
-  }, [needsCharacter, myCharacters, api]);
 
   /** Invia un comando o un messaggio; il master lo indirizza al personaggio bersaglio. */
   function sendCommand(command: string, as: Character | null = target) {
@@ -158,25 +152,12 @@ export function RoomScreen({ api, token, user, roomId, classes, skills, spells, 
       {needsCharacter ? (
         <ScrollView contentContainerStyle={{ padding: 16 }}>
           <View style={ui.card}>
-            <Text style={ui.h2}>Con quale personaggio giochi?</Text>
-            {myCharacters === null ? <Text style={ui.muted}>Caricamento...</Text> : null}
-            {myCharacters?.length === 0 ? <Text style={[ui.muted, { marginBottom: 10 }]}>Non hai ancora personaggi.</Text> : null}
-            {myCharacters?.map((c) => (
-              <Button
-                key={c.id}
-                title={`${c.name} · ${classes.find((k) => k.id === c.classId)?.name ?? c.classId} liv. ${c.level}`}
-                variant="secondary"
-                style={{ marginBottom: 8 }}
-                onPress={() =>
-                  api
-                    .chooseCharacter(roomId, c.id)
-                    .then(room.refreshMembers)
-                    .catch((e: Error) => setChooseError(e.message))
-                }
-              />
-            ))}
-            {chooseError ? <Text style={ui.error}>{chooseError}</Text> : null}
-            <Button title="+ Crea un personaggio" onPress={onNewCharacter} style={{ marginTop: 6 }} />
+            <Text style={ui.h2}>Il tuo personaggio non è in questa stanza</Text>
+            <Text style={[ui.muted, { marginBottom: 10 }]}>
+              Ogni account ha un solo personaggio, e un personaggio sta in una stanza alla volta. Torna alle stanze, crea il personaggio
+              se non l'hai ancora fatto (o esci dall'altra stanza in cui gioca) e rientra qui con il codice d'invito.
+            </Text>
+            <Button title="Torna alle stanze" variant="secondary" onPress={onBack} />
           </View>
         </ScrollView>
       ) : tab === "chat" ? (

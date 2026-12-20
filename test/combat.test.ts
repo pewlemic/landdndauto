@@ -35,10 +35,8 @@ beforeEach(() => {
   roomId = room.id;
   players = SAMPLE_CHARACTERS.map((s, i) => {
     const u = rooms.register(`Giocatore${i + 1}`, "password1").user;
-    const c = game.createCharacter(s);
-    rooms.setCharacterOwner(c.id, u.id);
+    chat.createCharacter(u, s);
     chat.joinByCode(u, room.inviteCode);
-    chat.chooseCharacter(u, roomId, c.id);
     return u;
   });
 });
@@ -208,14 +206,12 @@ describe("effetti a durata", () => {
 
   it("Blocca Persone: se il TS fallisce il bersaglio resta paralizzato", () => {
     const u = rooms.register("Maga", "password1").user;
-    const c = game.createCharacter({
-      name: "Morgana", playerName: "Maga", classId: "mago", level: 3,
+    chat.createCharacter(u, {
+      name: "Morgana", classId: "mago", level: 3,
       abilities: { FOR: 8, DES: 14, COS: 14, INT: 20, SAG: 12, CAR: 10 }, armorClass: 12,
       skillProficiencies: [], knownSpells: ["blocca-persone"],
     });
-    rooms.setCharacterOwner(c.id, u.id);
     chat.joinByCode(u, rooms.getRoom(roomId).inviteCode);
-    chat.chooseCharacter(u, roomId, c.id);
     say(master, "/mostro Bandito pf 11");
     let paralyzed = false;
     for (let i = 0; i < 3 && !paralyzed; i++) {

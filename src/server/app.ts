@@ -50,7 +50,6 @@ class HttpError extends Error {
 const Credentials = z.object({ nome: z.string().min(1).max(32), password: z.string().min(1).max(200) });
 const NewRoom = z.object({ nome: z.string().min(1).max(60) });
 const JoinRoom = z.object({ codice: z.string().min(4).max(12) });
-const ChooseCharacter = z.object({ personaggio: z.number().int().positive() });
 const PushTokenBody = z.object({ token: z.string().min(10).max(200) });
 const score = z.number().int().min(1).max(30);
 const NewCharacterBody = z.object({
@@ -117,7 +116,7 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
       return json(res, 200, {
         utente: user,
         stanze: rooms.roomsOf(user.id).map((r) => (r.role === "master" ? r : { ...r, inviteCode: null })),
-        personaggi: rooms.characterIdsOf(user.id).map((id) => game.repo.getCharacter(id)),
+        personaggio: chat.characterOf(user),
       });
     }
 
@@ -136,16 +135,14 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
     // --- personaggi ---
     if (method === "POST" && path === "/api/personaggi") {
       const b = NewCharacterBody.parse(await readJson(req));
-      const c = game.createCharacter({
+      const c = chat.createCharacter(user, {
         name: b.nome.trim(),
-        playerName: user.name,
         classId: b.classe,
         abilities: b.caratteristiche,
         armorClass: b.classeArmatura,
         skillProficiencies: b.abilita,
         knownSpells: b.incantesimi,
       });
-      rooms.setCharacterOwner(c.id, user.id);
       return json(res, 201, c);
     }
 
@@ -169,10 +166,6 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
         chat.requireMember(user, roomId);
         const dopo = url.searchParams.get("dopo");
         return json(res, 200, rooms.eventsFor(roomId, user.id, { afterId: dopo === null ? undefined : Number(dopo) || 0 }));
-      }
-      if (method === "POST" && sub === "/personaggio") {
-        const b = ChooseCharacter.parse(await readJson(req));
-        return json(res, 200, chat.chooseCharacter(user, roomId, b.personaggio));
       }
       if (method === "POST" && sub === "/lascia") {
         chat.leave(user, roomId);
