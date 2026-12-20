@@ -11,6 +11,7 @@ import { NotFoundError } from "../db/repository.js";
 import type { GameService } from "../game/service.js";
 import { ChatService } from "./chat.js";
 import { ClientMessage, type ServerMessage } from "./protocol.js";
+import { type PushSender, PushTokens, expoPushSender, isExpoPushToken } from "./push.js";
 import { AuthError, ForbiddenError, type RoomEvent, RoomRepository, type User, canSee } from "./rooms.js";
 
 export interface AppOptions {
@@ -18,6 +19,12 @@ export interface AppOptions {
   heartbeatMs?: number;
   /** Messaggi al secondo concessi a ogni connessione (con raffica massima = 3x). */
   messagesPerSecond?: number;
+  /** Ogni quanti ms controllare i timer dei turni (default 5 s). */
+  tickMs?: number;
+  /** Orologio (ms), sostituibile nei test. */
+  now?: () => number;
+  /** Chi spedisce le notifiche push (default: servizio Expo; null = disattivate). */
+  push?: PushSender | null;
 }
 
 export interface App {
@@ -44,6 +51,7 @@ const Credentials = z.object({ nome: z.string().min(1).max(32), password: z.stri
 const NewRoom = z.object({ nome: z.string().min(1).max(60) });
 const JoinRoom = z.object({ codice: z.string().min(4).max(12) });
 const ChooseCharacter = z.object({ personaggio: z.number().int().positive() });
+const PushTokenBody = z.object({ token: z.string().min(10).max(200) });
 const score = z.number().int().min(1).max(30);
 const NewCharacterBody = z.object({
   nome: z.string().min(1).max(40),
@@ -56,8 +64,10 @@ const NewCharacterBody = z.object({
 
 export function createApp(game: GameService, opts: AppOptions = {}): App {
   const rooms = new RoomRepository(game.repo.db);
-  const chat = new ChatService(rooms, game);
-  const hub = new Hub(chat, opts.messagesPerSecond ?? 5);
+  const chat = new ChatService(rooms, game, { now: opts.now });
+  const pushTokens = new PushTokens(game.repo.db);
+  const push = opts.push === undefined ? (process.env.PUSH === "off" ? null : expoPushSender) : opts.push;
+  const hub = new Hub(chat, opts.messagesPerSecond ?? 5, pushTokens, push);
 
   const server = createServer((req, res) => {
     handleHttp(req, res).catch((err) => sendError(res, err));
@@ -109,6 +119,18 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
         stanze: rooms.roomsOf(user.id).map((r) => (r.role === "master" ? r : { ...r, inviteCode: null })),
         personaggi: rooms.characterIdsOf(user.id).map((id) => game.repo.getCharacter(id)),
       });
+    }
+
+    // --- notifiche push: il telefono registra il suo token Expo ---
+    if (method === "POST" && path === "/api/notifiche") {
+      const b = PushTokenBody.parse(await readJson(req));
+      if (!isExpoPushToken(b.token)) throw new HttpError(400, "Token di notifica non valido");
+      pushTokens.save(user.id, b.token);
+      return json(res, 200, { ok: true });
+    }
+    if (method === "POST" && path === "/api/notifiche/rimuovi") {
+      pushTokens.remove(PushTokenBody.parse(await readJson(req)).token);
+      return json(res, 200, { ok: true });
     }
 
     // --- personaggi ---
@@ -189,6 +211,15 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
 
   const heartbeat = setInterval(() => hub.heartbeat(), opts.heartbeatMs ?? 30_000);
   heartbeat.unref();
+  // Timer dei turni: promemoria a metà tempo e tempo scaduto.
+  const ticker = setInterval(() => {
+    try {
+      chat.tick();
+    } catch (err) {
+      console.error(err);
+    }
+  }, opts.tickMs ?? 5_000);
+  ticker.unref();
 
   return {
     server,
@@ -196,6 +227,7 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
     close: () =>
       new Promise<void>((resolve) => {
         clearInterval(heartbeat);
+        clearInterval(ticker);
         for (const ws of wss.clients) ws.terminate();
         wss.close();
         server.close(() => resolve());
@@ -221,8 +253,41 @@ class Hub {
   constructor(
     private chat: ChatService,
     private rate: number,
+    private pushTokens: PushTokens,
+    private push: PushSender | null,
   ) {
     chat.subscribe((event, changed) => this.broadcast(event, changed));
+    chat.onCombatChange((roomId) => this.combat(roomId));
+    chat.onNotice((n) => this.notify(n.roomId, n.userIds, n.title, n.body));
+  }
+
+  /** Stato del combattimento a chi guarda la stanza: i giocatori non vedono i PF dei mostri. */
+  private combat(roomId: number) {
+    const views = new Map<string, ReturnType<ChatService["combatState"]>>();
+    for (const c of this.watching(roomId)) {
+      const role = this.chat.rooms.member(roomId, c.user.id)?.role;
+      if (!role) continue;
+      if (!views.has(role)) views.set(role, this.chat.combatState(roomId, role));
+      this.send(c, { type: "combattimento", stanza: roomId, ...views.get(role)! });
+    }
+  }
+
+  /**
+   * "Tocca a te": a chi ha la stanza aperta arriva sul WebSocket (l'app mostra un avviso),
+   * agli altri come notifica push sul telefono.
+   */
+  private notify(roomId: number, userIds: number[], title: string, body: string) {
+    const offline: number[] = [];
+    for (const userId of userIds) {
+      const conns = [...this.watching(roomId)].filter((c) => c.user.id === userId);
+      for (const c of conns) this.send(c, { type: "notifica", stanza: roomId, titolo: title, testo: body });
+      if (conns.length === 0) offline.push(userId);
+    }
+    const tokens = this.pushTokens.of(offline);
+    if (!this.push || tokens.length === 0) return;
+    this.push(tokens, { title, body, data: { stanza: roomId } })
+      .then(({ invalid }) => invalid.forEach((t) => this.pushTokens.remove(t)))
+      .catch((err) => console.error("Notifica push non inviata:", (err as Error).message));
   }
 
   connect(ws: WebSocket, user: User) {
@@ -259,6 +324,7 @@ class Hub {
       personaggi: this.chat.roomCharacters(roomId),
       eventi: this.chat.rooms.eventsFor(roomId, user.id, { afterId }),
       online: this.online(roomId),
+      ...this.chat.combatState(roomId, member.role),
     };
   }
 

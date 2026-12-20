@@ -135,4 +135,66 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX room_events_room ON room_events(room_id, id);
   CREATE UNIQUE INDEX room_events_client ON room_events(room_id, user_id, client_id) WHERE client_id IS NOT NULL;
   `,
+  /* 3: combattimento, effetti a durata, notifiche push */ `
+  ALTER TABLE spells ADD COLUMN concentration INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE spells ADD COLUMN condition TEXT;       -- effetto che lascia sul bersaglio (es. "paralizzato")
+
+  -- Un solo combattimento aperto per stanza. "preparazione": il master sta aggiungendo i mostri.
+  CREATE TABLE combats (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_id              INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    status               TEXT NOT NULL CHECK (status IN ('preparazione','attivo','finito')),
+    round                INTEGER NOT NULL DEFAULT 0,
+    turn_combatant_id    INTEGER,                    -- chi sta agendo ora
+    turn_seconds         INTEGER,                    -- timer del turno (NULL = nessun timer)
+    auto_skip            INTEGER NOT NULL DEFAULT 0, -- 1 = a tempo scaduto passa al successivo
+    turn_started_ms      INTEGER,                    -- inizio del turno attuale (ms da epoch)
+    reminder_stage       INTEGER NOT NULL DEFAULT 0, -- 0 niente, 1 promemoria a metà, 2 tempo scaduto
+    created_at           TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE UNIQUE INDEX combats_open ON combats(room_id) WHERE status <> 'finito';
+
+  -- Partecipanti: personaggi (character_id) o mostri del master (con PF e CA propri).
+  CREATE TABLE combatants (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    combat_id       INTEGER NOT NULL REFERENCES combats(id) ON DELETE CASCADE,
+    character_id    INTEGER REFERENCES characters(id) ON DELETE CASCADE,
+    name            TEXT NOT NULL,
+    initiative      INTEGER NOT NULL,
+    init_bonus      INTEGER NOT NULL DEFAULT 0,
+    hp              INTEGER,
+    max_hp          INTEGER,
+    armor_class     INTEGER,
+    death_successes INTEGER NOT NULL DEFAULT 0,
+    death_failures  INTEGER NOT NULL DEFAULT 0,
+    out             TEXT CHECK (out IN ('sconfitto','morto','stabile'))  -- NULL = in gioco
+  );
+  CREATE UNIQUE INDEX combatants_name ON combatants(combat_id, name COLLATE NOCASE);
+
+  -- Effetti attivi: condizioni, incantesimi e potenziamenti, su un personaggio o su un mostro.
+  -- La durata si conta in round dal turno di chi l'ha creato ("ancora"), come da regolamento.
+  CREATE TABLE effects (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_id             INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    character_id        INTEGER REFERENCES characters(id) ON DELETE CASCADE,
+    combatant_id        INTEGER REFERENCES combatants(id) ON DELETE CASCADE,
+    name                TEXT NOT NULL,
+    concentration       INTEGER NOT NULL DEFAULT 0,  -- 1 = finisce se l'incantatore perde la concentrazione
+    caster_character_id INTEGER REFERENCES characters(id) ON DELETE SET NULL,
+    caster_name         TEXT,
+    duration_rounds     INTEGER,                     -- NULL = finché non viene tolto
+    expires_round       INTEGER,                     -- round in cui finisce (solo in combattimento)
+    anchor_combatant_id INTEGER,                     -- all'inizio del turno di chi finisce
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK (character_id IS NOT NULL OR combatant_id IS NOT NULL)
+  );
+  CREATE INDEX effects_room ON effects(room_id);
+
+  -- Token Expo dei telefoni per le notifiche push ("tocca a te").
+  CREATE TABLE push_tokens (
+    token      TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  `,
 ];

@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import type { Character } from "../../src/core/types.js";
-import type { ClientMessageShape, Member, RoomEvent, ServerMessage } from "../../src/shared/chat-types.js";
+import type { ActiveEffect, ClientMessageShape, CombatState, Member, RoomEvent, ServerMessage } from "../../src/shared/chat-types.js";
 import { changesMembers, lastEventId, mergeEvents, newClientId, webSocketUrl } from "./logic";
 import type { Api } from "./api";
+import { showLocalNotice } from "./notifications";
 
 export type ConnectionState = "connessione" | "online" | "offline";
 
@@ -28,6 +29,10 @@ export interface RoomData {
   error: string | null;
   /** Invii non ancora confermati dal server. */
   pending: { clientId: string; text: string }[];
+  combat: CombatState | null;
+  effects: ActiveEffect[];
+  /** Ultimo "tocca a te" o promemoria del timer, da mostrare in alto. */
+  notice: { title: string; body: string; at: number } | null;
 }
 
 const EMPTY: RoomData = {
@@ -40,6 +45,9 @@ const EMPTY: RoomData = {
   connection: "connessione",
   error: null,
   pending: [],
+  combat: null,
+  effects: [],
+  notice: null,
 };
 
 export function useRoom(api: Api, token: string, roomId: number) {
@@ -88,8 +96,17 @@ export function useRoom(api: Api, token: string, roomId: number) {
             characters: new Map(m.personaggi.map((p) => [p.id, p])),
             events: mergeEvents(d.events, m.eventi),
             online: m.online,
+            combat: m.combattimento,
+            effects: m.effetti,
           }));
         }
+        case "combattimento":
+          if (m.stanza !== roomId) return;
+          return patch(() => ({ combat: m.combattimento, effects: m.effetti }));
+        case "notifica":
+          if (m.stanza !== roomId) return;
+          showLocalNotice(m.titolo, m.testo);
+          return patch(() => ({ notice: { title: m.titolo, body: m.testo, at: Date.now() } }));
         case "evento": {
           if (m.evento.roomId !== roomId) return;
           lastIdRef.current = Math.max(lastIdRef.current, m.evento.id);
@@ -209,6 +226,7 @@ export function useRoom(api: Api, token: string, roomId: number) {
   }, [send, roomId]);
 
   const clearError = useCallback(() => patch(() => ({ error: null })), [patch]);
+  const clearNotice = useCallback(() => patch(() => ({ notice: null })), [patch]);
 
-  return { ...data, write, notifyTyping, clearError, refreshMembers };
+  return { ...data, write, notifyTyping, clearError, clearNotice, refreshMembers };
 }

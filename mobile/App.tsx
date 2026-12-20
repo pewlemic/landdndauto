@@ -7,6 +7,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import type { RulesResponse } from "../src/shared/chat-types.js";
 import { Api } from "./src/api";
 import { defaultServerUrl } from "./src/logic";
+import { setupNotifications } from "./src/notifications";
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { NewCharacterScreen } from "./src/screens/NewCharacterScreen";
 import { RoomScreen } from "./src/screens/RoomScreen";
@@ -30,6 +31,7 @@ export default function App() {
   const [rules, setRules] = useState<RulesResponse | null>(null);
 
   useEffect(() => {
+    setupNotifications();
     Promise.all([loadSession(), loadServerUrl()]).then(([s, url]) => {
       if (s) setSession(s);
       if (url) setServer(url);

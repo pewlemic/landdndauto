@@ -75,6 +75,8 @@ export class Repository {
       saveAbility: (r.save_ability as Ability | null) ?? null,
       attackRoll: r.attack_roll === 1,
       classes,
+      concentration: r.concentration === 1,
+      condition: (r.condition as string | null) ?? null,
     };
   }
 

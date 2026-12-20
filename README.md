@@ -1,7 +1,8 @@
 # Land — GdR play-by-chat in stile DnD con automazioni
 
 Nucleo del gioco (regole, dadi, database locale, comandi da chat), server di chat
-in tempo reale con stanze, master e giocatori, e app mobile Expo (cartella `mobile/`).
+in tempo reale con stanze, master e giocatori, automazioni di combattimento (iniziativa, turni con timer,
+avvisi "tocca a te", effetti a durata) e app mobile Expo (cartella `mobile/`).
 
 ## Requisiti
 
@@ -14,7 +15,7 @@ npm install
 npm run db:reset   # crea data/land.db con regole, 4 personaggi e una stanza di prova
 npm run server     # avvia il server di chat su http://localhost:3000
 npm run demo       # simula una piccola sessione di gioco in chat (senza server)
-npm test           # 97 test automatici
+npm test           # 129 test automatici
 npm run mobile:install && npm run mobile   # app per telefono con Expo Go (vedi sotto)
 npm run typecheck  # controllo dei tipi TypeScript
 ```
@@ -73,13 +74,63 @@ Apri due finestre (una da master, una da giocatore) per vedere i messaggi arriva
 | `POST /api/stanze/:id/personaggio` | `{personaggio}`: con quale personaggio giocare |
 | `POST /api/stanze/:id/scrivi` | `{testo, clientId?}`: come il WebSocket, utile per bot e test |
 | `POST /api/stanze/:id/lascia` | esce dalla stanza |
+| `POST /api/notifiche` | `{token}`: token Expo del telefono per le notifiche push |
+| `POST /api/notifiche/rimuovi` | `{token}`: smette di mandare push a quel telefono |
 
 **WebSocket** su `ws://localhost:3000/ws?token=<token>`, messaggi JSON:
 
 - dal client: `{type:"entra", stanza, dopo?}`, `{type:"scrivi", stanza, testo, clientId?}`,
   `{type:"scrivendo", stanza}`, `{type:"esci", stanza}`, `{type:"ping"}`
-- dal server: `benvenuto`, `stanza` (stato completo), `evento`, `personaggio` (scheda aggiornata),
-  `presenza` (chi è online), `scrivendo`, `inviato` (conferma di un `clientId`), `errore`, `pong`
+- dal server: `benvenuto`, `stanza` (stato completo, con combattimento ed effetti), `evento`, `personaggio` (scheda aggiornata),
+  `presenza` (chi è online), `scrivendo`, `inviato` (conferma di un `clientId`), `combattimento`
+  (ordine, round, turno, timer ed effetti; i PF dei mostri solo al master), `notifica` ("tocca a te"), `errore`, `pong`
+
+## Combattimento ed effetti (automazioni)
+
+**Come si gioca uno scontro**
+
+1. Il master aggiunge i nemici: `/mostro Goblin x3 +2 pf 2d6 ca 15` (3 goblin, iniziativa +2, PF tirati a dadi per ognuno, CA 15).
+2. `/combattimento`: il server tira l'**iniziativa** di tutti i personaggi della stanza e dei mostri, li mette in ordine
+   (a parità vince la DES più alta) e annuncia il primo turno. Chi entra dopo si aggiunge riscrivendo `/combattimento`.
+3. Chi è di turno riceve **"⚔️ Tocca a te!"**: avviso nella pagina e nell'app se ce l'ha aperta, notifica push sul
+   telefono se non ce l'ha (per i mostri l'avviso va al master).
+4. Il giocatore chiude il suo turno con `/fine`; il master può sempre passare con `/avanti`. Dopo l'ultimo inizia
+   un nuovo round. `/ordine` mostra l'ordine, `/termina` chiude lo scontro.
+
+**Timer del turno**: `/timer 5m` (anche `90s`, `12h` per il gioco lento) manda un promemoria a metà tempo e avvisa a
+tempo scaduto; `/timer 5m salta` passa da solo al turno successivo. `/timer off` lo spegne. Il timer è salvato nel
+database: se il server si riavvia riprende da dove era.
+
+**Effetti a durata**: `/effetto avvelenato 3 round @Vex`, `/effetto prono @Goblin 1`,
+`/rimuovi avvelenato @Vex`, `/effetti`. La durata si conta in round dal turno di chi ha creato l'effetto e
+alla scadenza l'effetto sparisce con un messaggio. Le condizioni note cambiano **da sole** i tiri:
+
+| Effetto | Conseguenza automatica |
+| --- | --- |
+| Avvelenato, Spaventato | svantaggio a prove e attacchi |
+| Accecato, Prono | svantaggio agli attacchi |
+| Trattenuto | svantaggio agli attacchi e ai TS su DES |
+| Paralizzato, Stordito, Pietrificato, Privo di sensi | TS su FOR e DES falliti in automatico |
+| Invisibile | vantaggio agli attacchi |
+| Benedizione / Intralcio | +1d4 / -1d4 ad attacchi e TS |
+| Ispirato | vantaggio alle prove |
+
+Gli altri nomi (es. "Scudo della fede") restano promemoria con la loro durata.
+
+**Incantesimi**: chi ha una durata lascia l'effetto sul bersaglio (Benedizione, Intralciare, Blocca Persone →
+Paralizzato se il TS fallisce, Sonno → Privo di sensi, Scudo sull'incantatore). Gli incantesimi possono colpire i mostri:
+`/lancia dardo di fuoco @Goblin 1` usa la CA del goblin e gli toglie i PF.
+
+**Concentrazione**: un nuovo incantesimo a concentrazione fa finire il precedente; chi si concentra e subisce danni
+tira in automatico un TS su COS (CD 10 o metà dei danni) e, se fallisce, l'effetto finisce. Il master può segnare una
+concentrazione a mano: `@Elandor /effetto Scudo della fede 10 conc @Brunilde`.
+
+**A terra e morte**: a 0 PF il personaggio diventa *Privo di sensi* e perde la concentrazione; in combattimento, al
+suo turno il server tira il **TS contro la morte** (10+ successo, 1 vale due fallimenti, 20 torna in piedi con 1 PF;
+3 successi = stabile, 3 fallimenti = morto). Una cura lo rimette in piedi. Una ferita sveglia chi dorme per Sonno.
+
+**Mostri**: `@Goblin 1 /danni 6`, `@Goblin 1 /cura 3`, `@Goblin 1 /effetto prono`. A 0 PF il mostro è sconfitto ed esce
+dai turni; quando lo sono tutti il server lo dice. I giocatori vedono solo "illeso / ferito / malconcio / quasi a terra".
 
 ## App mobile
 
@@ -97,7 +148,8 @@ src/
     types.ts     personaggi, caratteristiche, classi, abilità, incantesimi
     dice.ts      motore dei dadi: 2d6+3, 4d6kh3, vantaggio/svantaggio, critici
     rules.ts     modificatori, competenza, PE→livello, PF, slot, prove, attacchi, CD
-  data/        dati iniziali: 18 abilità, 6 classi, 12 incantesimi, personaggi di esempio
+    combat.ts    condizioni, durate in round, ordine di iniziativa, concentrazione, TS contro la morte
+  data/        dati iniziali: 18 abilità, 6 classi, 15 incantesimi, personaggi di esempio
   db/          SQLite: schema con migrazioni, seed, repository
   game/
     service.ts   automazioni: salita di livello, slot, danni/cure al bersaglio, riposo, registro
@@ -106,6 +158,8 @@ src/
     auth.ts      password (scrypt), token, codici d'invito
     rooms.ts     utenti, stanze, membri ed eventi nel database
     chat.ts      logica della chat: permessi master/giocatore, comandi, eventi (senza rete)
+    combat.ts    combattimento, timer dei turni, mostri ed effetti a durata (salvati nel database)
+    push.ts      notifiche push tramite Expo
     protocol.ts  formato dei messaggi WebSocket
     app.ts       server HTTP + WebSocket
     main.ts      avvio (npm run server)
@@ -130,9 +184,16 @@ test/          test con Vitest
 | `/riposo` | riposo lungo: PF e slot al massimo |
 | `/pe N` | `/pe 300` (sale di livello in automatico) |
 | `/scheda`, `/aiuto` | |
+| `/effetto <nome> [N round\|min] [conc] [@Bersaglio]` | `/effetto avvelenato 3 round @Vex` |
+| `/rimuovi <nome> [@Bersaglio]`, `/effetti` | `/rimuovi avvelenato @Vex` |
+| `/fine` | finisce il tuo turno in combattimento |
+| `/ordine` | ordine di iniziativa |
+| solo master: `/mostro`, `/combattimento`, `/avanti`, `/timer`, `/termina` | vedi "Combattimento ed effetti" |
 
 ## Automazioni già presenti
 
+- Combattimento: iniziativa automatica, ordine dei turni, round, timer con promemoria, avvisi "tocca a te",
+  effetti a durata con conseguenze sui tiri, concentrazione, TS contro la morte (vedi sopra).
 - Salita di livello automatica quando i PE superano la soglia, con PF, bonus di competenza e slot ricalcolati.
 - Lancio di incantesimi che controlla gli incantesimi conosciuti, consuma lo slot, tira per colpire o fa tirare il TS al bersaglio (con i suoi valori, se è un personaggio), dimezza i danni se il TS riesce, e applica danni o cure.
 - Colpi critici che raddoppiano i dadi dei danni; 1 naturale che manca sempre.

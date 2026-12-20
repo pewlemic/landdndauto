@@ -128,6 +128,7 @@ export const SPELLS: Spell[] = [
     castingTime: "1 reazione", range: "Incantatore", duration: "1 round",
     description: "Una barriera invisibile ti concede +5 alla CA fino al tuo prossimo turno.",
     effectDice: null, effectType: "nessuno", saveAbility: null, attackRoll: false, classes: ["mago"],
+    condition: "Scudo (+5 CA)",
   },
   {
     id: "cura-ferite", name: "Cura Ferite", level: 1, school: "invocazione",
@@ -146,12 +147,34 @@ export const SPELLS: Spell[] = [
     castingTime: "1 azione", range: "27 m", duration: "1 minuto",
     description: "Le creature nell'area cadono addormentate, a partire da quelle con meno PF.",
     effectDice: "5d8", effectType: "nessuno", saveAbility: null, attackRoll: false, classes: ["mago", "bardo"],
+    condition: "Privo di sensi",
   },
   {
     id: "punizione-tonante", name: "Punizione Tonante", level: 1, school: "invocazione",
     castingTime: "1 azione bonus", range: "Incantatore", duration: "1 minuto",
     description: "Il prossimo colpo in mischia rimbomba come un tuono e può spingere via il bersaglio.",
     effectDice: "2d6", effectType: "danno", saveAbility: "FOR", attackRoll: false, classes: ["paladino"],
+  },
+  {
+    id: "benedizione", name: "Benedizione", level: 1, school: "ammaliamento",
+    castingTime: "1 azione", range: "9 m", duration: "Concentrazione, fino a 1 minuto",
+    description: "Benedici una creatura: aggiunge 1d4 ai tiri per colpire e ai tiri salvezza.",
+    effectDice: null, effectType: "nessuno", saveAbility: null, attackRoll: false, classes: ["chierico", "paladino"],
+    concentration: true, condition: "Benedizione",
+  },
+  {
+    id: "intralciare", name: "Intralciare", level: 1, school: "ammaliamento",
+    castingTime: "1 azione", range: "9 m", duration: "Concentrazione, fino a 1 minuto",
+    description: "Una creatura deve superare un TS su Carisma o sottrae 1d4 ai tiri per colpire e ai tiri salvezza.",
+    effectDice: null, effectType: "nessuno", saveAbility: "CAR", attackRoll: false, classes: ["bardo", "chierico"],
+    concentration: true, condition: "Intralcio",
+  },
+  {
+    id: "blocca-persone", name: "Blocca Persone", level: 2, school: "ammaliamento",
+    castingTime: "1 azione", range: "18 m", duration: "Concentrazione, fino a 1 minuto",
+    description: "Un umanoide deve superare un TS su Saggezza o resta paralizzato.",
+    effectDice: null, effectType: "nessuno", saveAbility: "SAG", attackRoll: false, classes: ["mago", "chierico", "bardo"],
+    concentration: true, condition: "Paralizzato",
   },
   {
     id: "arma-spirituale", name: "Arma Spirituale", level: 2, school: "invocazione",

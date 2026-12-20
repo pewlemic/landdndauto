@@ -1,6 +1,6 @@
 // Chiamate HTTP al server di gioco (vedi la tabella "API HTTP" nel README principale).
 import type { Character } from "../../src/core/types.js";
-import type { LoginResponse, MeResponse, Member, RoomEvent, RulesResponse } from "../../src/shared/chat-types.js";
+import type { ActiveEffect, CombatState, LoginResponse, MeResponse, Member, RoomEvent, RulesResponse } from "../../src/shared/chat-types.js";
 
 export class ApiError extends Error {
   constructor(
@@ -18,6 +18,8 @@ export interface RoomState {
   personaggi: Character[];
   eventi: RoomEvent[];
   online: number[];
+  combattimento: CombatState | null;
+  effetti: ActiveEffect[];
 }
 
 export interface NewCharacterInput {
@@ -87,6 +89,10 @@ export class Api {
   }
   chooseCharacter(roomId: number, personaggio: number) {
     return this.request<unknown>("POST", `/api/stanze/${roomId}/personaggio`, { personaggio });
+  }
+  /** Registra il token Expo del telefono per le notifiche push "tocca a te". */
+  registerPushToken(token: string) {
+    return this.request<{ ok: true }>("POST", "/api/notifiche", { token });
   }
   leaveRoom(roomId: number) {
     return this.request<{ ok: true }>("POST", `/api/stanze/${roomId}/lascia`);

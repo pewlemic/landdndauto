@@ -21,7 +21,8 @@ import {
   weaponAttack,
   XP_THRESHOLDS,
 } from "../core/rules.js";
-import { ABILITIES, type Ability, type Character, type NewCharacter } from "../core/types.js";
+import { type RollKind, rollModifiers } from "../core/combat.js";
+import { ABILITIES, type Ability, type Character, type NewCharacter, type Spell } from "../core/types.js";
 import type { Repository } from "../db/repository.js";
 
 export interface RollOptions {
@@ -36,13 +37,49 @@ export interface SpellOutcome {
   hit: boolean | null; // esito del tiro per colpire, se presente
   targetSaved: boolean | null; // esito del TS del bersaglio, se presente
   slotUsed: number | null;
+  spell: Spell;
 }
 
+/** Nomi degli effetti attivi su un personaggio (condizioni, Benedizione...): li fornisce il server di chat. */
+export type EffectLookup = (characterId: number) => string[];
+
 export class GameService {
+  /** Di default nessun effetto; il server di chat la sostituisce con quella che legge gli effetti della stanza. */
+  effectsOf: EffectLookup = () => [];
+
   constructor(
     readonly repo: Repository,
     private rng: Rng = defaultRng,
   ) {}
+
+  /** Tiro di d20 con il generatore del gioco (iniziativa dei mostri, TS contro la morte). */
+  d20(modifier: number, advantage: Advantage = "normale") {
+    return rollD20(modifier, advantage, this.rng);
+  }
+
+  /**
+   * Applica gli effetti attivi a un tiro: vantaggio/svantaggio, dadi bonus (es. Benedizione)
+   * e fallimenti automatici (es. Paralizzato sui TS di FOR e DES).
+   */
+  private withEffects(c: Character, kind: RollKind, ability: Ability | null, opts: RollOptions, run: (o: RollOptions) => CheckResult): CheckResult {
+    const mods = rollModifiers(this.effectsOf(c.id), kind, ability, opts.advantage ?? "normale");
+    if (mods.notes.length === 0) return run(opts);
+    const extra: string[] = [];
+    let bonus = opts.bonus ?? 0;
+    for (const f of mods.bonusDice) {
+      const r = roll(f, this.rng);
+      bonus += r.total;
+      extra.push(`${r.total >= 0 ? "+" : ""}${r.total} (${f})`);
+    }
+    const r = run({ ...opts, advantage: mods.advantage, bonus });
+    let text = `${r.text} [${mods.notes.join(", ")}${extra.length ? ": " + extra.join(" ") : ""}]`;
+    let success = r.success;
+    if (mods.autoFail) {
+      success = false;
+      text += ` — fallito in automatico (${mods.autoFail})`;
+    }
+    return { ...r, success, text };
+  }
 
   // ---------- Creazione ----------
 
@@ -102,24 +139,25 @@ export class GameService {
 
   skillCheck(characterId: number, skill: string, opts: RollOptions = {}): CheckResult {
     const c = this.repo.getCharacter(characterId);
-    const r = skillCheck(c, this.repo.getSkill(skill), { ...opts, rng: this.rng });
+    const sk = this.repo.getSkill(skill);
+    const r = this.withEffects(c, "prova", sk.ability, opts, (o) => skillCheck(c, sk, { ...o, rng: this.rng }));
     return this.logCheck(c, r);
   }
 
   abilityCheck(characterId: number, ability: Ability, opts: RollOptions = {}): CheckResult {
     const c = this.repo.getCharacter(characterId);
-    return this.logCheck(c, abilityCheck(c, ability, { ...opts, rng: this.rng }));
+    return this.logCheck(c, this.withEffects(c, "prova", ability, opts, (o) => abilityCheck(c, ability, { ...o, rng: this.rng })));
   }
 
   savingThrow(characterId: number, ability: Ability, opts: RollOptions = {}): CheckResult {
     const c = this.repo.getCharacter(characterId);
     const cls = this.repo.getClass(c.classId);
-    return this.logCheck(c, savingThrow(c, cls, ability, { ...opts, rng: this.rng }));
+    return this.logCheck(c, this.withEffects(c, "ts", ability, opts, (o) => savingThrow(c, cls, ability, { ...o, rng: this.rng })));
   }
 
   initiative(characterId: number, opts: RollOptions = {}): CheckResult {
     const c = this.repo.getCharacter(characterId);
-    return this.logCheck(c, initiative(c, { ...opts, rng: this.rng }));
+    return this.logCheck(c, this.withEffects(c, "prova", "DES", opts, (o) => initiative(c, { ...o, rng: this.rng })));
   }
 
   attack(characterId: number, weapon: Weapon, targetAc: number, opts: Omit<RollOptions, "dc"> = {}) {
@@ -176,7 +214,7 @@ export class GameService {
     let applies = true;
 
     if (spell.attackRoll) {
-      const atk = rollD20(spellAttackBonus(c, cls), "normale", this.rng);
+      const atk = this.effectRoll(c.id, "attacco", null, spellAttackBonus(c, cls));
       const ac = target.armorClass ?? 10;
       hit = atk.critical || (!atk.fumble && atk.total >= ac);
       parts.push(`attacco ${atk.text} contro CA ${ac}: ${hit ? "colpito" : "mancato"}`);
@@ -184,8 +222,8 @@ export class GameService {
     }
     if (spell.saveAbility) {
       const dc = spellSaveDc(c, cls);
-      const save = rollD20(target.saveBonus ?? 0, "normale", this.rng);
-      targetSaved = save.total >= dc;
+      const save = this.effectRoll(victim?.id ?? null, "ts", spell.saveAbility, target.saveBonus ?? 0);
+      targetSaved = !save.autoFail && save.total >= dc;
       parts.push(`il bersaglio tira TS ${spell.saveAbility} ${save.text} contro CD ${dc}: ${targetSaved ? "superato" : "fallito"}`);
     }
 
@@ -213,7 +251,24 @@ export class GameService {
         spell.effectType === "cura" ? this.heal(victim.id, amount) : this.applyDamage(victim.id, amount);
       followUp = ` → ${after.name} ${after.currentHp}/${after.maxHp} PF`;
     }
-    return { text: text + followUp, amount, hit, targetSaved, slotUsed };
+    return { text: text + followUp, amount, hit, targetSaved, slotUsed, spell };
+  }
+
+  /** d20 di un personaggio (o di una creatura senza scheda, se id è null) con gli effetti attivi. */
+  private effectRoll(characterId: number | null, kind: RollKind, ability: Ability | null, modifier: number) {
+    const mods = rollModifiers(characterId === null ? [] : this.effectsOf(characterId), kind, ability);
+    let bonus = 0;
+    const extra: string[] = [];
+    for (const f of mods.bonusDice) {
+      const r = roll(f, this.rng);
+      bonus += r.total;
+      extra.push(`${r.total >= 0 ? "+" : ""}${r.total} (${f})`);
+    }
+    const r = rollD20(modifier + bonus, mods.advantage, this.rng);
+    let text = r.text;
+    if (mods.notes.length) text += ` [${mods.notes.join(", ")}${extra.length ? ": " + extra.join(" ") : ""}]`;
+    if (mods.autoFail) text += ` — fallito in automatico (${mods.autoFail})`;
+    return { ...r, text, autoFail: mods.autoFail !== null };
   }
 
   // ---------- Punti ferita e riposo ----------

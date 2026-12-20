@@ -33,6 +33,19 @@
   #login { max-width:360px; margin:40px auto; display:flex; flex-direction:column; gap:8px; padding:16px; }
   #status, #typing { color:var(--muted); font-size:13px; }
   .hidden { display:none !important; }
+  #combat { border:1px solid var(--line); border-radius:8px; padding:8px; background:var(--card); }
+  #combat .row { display:flex; gap:6px; align-items:baseline; padding:3px 4px; border-radius:6px; }
+  #combat .row.now { background:var(--accent); color:#fff; }
+  #combat .row.out { opacity:.5; text-decoration: line-through; }
+  #combat .ini { font-weight:700; min-width:22px; text-align:right; }
+  #combat .fx { font-size:12px; color:var(--muted); margin-left:28px; }
+  #combat .row.now .fx { color:#fff; }
+  .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:10px; background:var(--line); margin:1px 2px 0 0; }
+  .tag.conc { outline:1px solid var(--accent); }
+  #combat-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  #combat-actions button { padding:4px 8px; font-size:13px; }
+  #banner { position:fixed; top:12px; left:50%; transform:translateX(-50%); background:var(--accent); color:#fff; padding:10px 18px; border-radius:10px; box-shadow:0 4px 16px #0005; font-weight:600; z-index:5; cursor:pointer; }
+  #timer { font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -51,6 +64,7 @@
     <select id="rooms"></select>
     <span id="invite"></span>
     <span id="status">non connesso</span>
+    <button id="notif" type="button" title="Avvisami quando tocca a me">🔔 Notifiche</button>
   </header>
   <main>
     <div class="col">
@@ -59,17 +73,23 @@
       <form id="send"><input id="msg" placeholder="Scrivi un messaggio o un comando, es. /prova furtività" autocomplete="off"><button>Invia</button></form>
     </div>
     <aside>
+      <h2>Combattimento</h2>
+      <div id="combat"><span style="color:var(--muted)">Nessun combattimento. Il master scrive <code>/mostro Goblin x2 +2 pf 7 ca 15</code> e poi <code>/combattimento</code>.</span></div>
+      <div id="combat-actions"></div>
+      <h2>Effetti fuori combattimento</h2><div id="effects"></div>
       <h2>Personaggi</h2><div id="chars"></div>
       <h2>Membri</h2><div id="members"></div>
     </aside>
   </main>
 </section>
+<div id="banner" class="hidden"></div>
 
 <script>
 // Client minimo, solo per provare il server dal browser prima che esista l'app mobile.
 const $ = (id) => document.getElementById(id);
 let token = localStorage.getItem("land-token");
 let me = null, ws = null, roomId = null, lastId = 0, members = [], online = [], chars = new Map();
+let combat = null, effects = [], role = "giocatore";
 const seen = new Set();
 
 async function api(path, body) {
@@ -122,15 +142,18 @@ function handle(m) {
   if (m.type === "stanza") {
     $("invite").textContent = m.stanza.inviteCode ? "codice d'invito: " + m.stanza.inviteCode : "";
     members = m.membri; online = m.online; chars = new Map(m.personaggi.map((p) => [p.id, p]));
-    m.eventi.forEach(addEvent); renderSide();
+    role = m.stanza.ruolo; combat = m.combattimento; effects = m.effetti;
+    m.eventi.forEach(addEvent); renderSide(); renderCombat();
   } else if (m.type === "evento" && m.evento.roomId === roomId) { addEvent(m.evento); }
-  else if (m.type === "personaggio" && m.stanza === roomId) { chars.set(m.personaggio.id, m.personaggio); renderSide(); }
+  else if (m.type === "personaggio" && m.stanza === roomId) { chars.set(m.personaggio.id, m.personaggio); renderSide(); renderCombat(); }
   else if (m.type === "presenza" && m.stanza === roomId) { online = m.online; renderSide(); }
   else if (m.type === "scrivendo" && m.stanza === roomId) {
     const u = members.find((x) => x.userId === m.utente);
     $("typing").textContent = (u ? u.userName : "Qualcuno") + " sta scrivendo…";
     clearTimeout(handle.t); handle.t = setTimeout(() => ($("typing").textContent = ""), 2500);
-  } else if (m.type === "errore") { addEvent({ id: 0, kind: "sistema", text: "⚠️ " + m.messaggio }); }
+  } else if (m.type === "combattimento" && m.stanza === roomId) { combat = m.combattimento; effects = m.effetti; renderCombat(); }
+  else if (m.type === "notifica" && m.stanza === roomId) { notify(m.titolo, m.testo); }
+  else if (m.type === "errore") { addEvent({ id: 0, kind: "sistema", text: "⚠️ " + m.messaggio }); }
 }
 
 function addEvent(ev) {
@@ -167,6 +190,89 @@ function renderSide() {
   }
 }
 
+// ---------- Combattimento ----------
+
+function send(testo) {
+  if (ws && roomId) ws.send(JSON.stringify({ type: "scrivi", stanza: roomId, testo, clientId: crypto.randomUUID() }));
+}
+
+function tags(list) {
+  const box = document.createElement("div"); box.className = "fx";
+  for (const e of list) {
+    const t = document.createElement("span"); t.className = "tag" + (e.concentration ? " conc" : "");
+    t.textContent = e.name + (e.roundsLeft != null ? ` · ${e.roundsLeft}r` : "");
+    t.title = [e.rules, e.concentration ? `concentrazione di ${e.casterName}` : e.casterName ? `da ${e.casterName}` : ""].filter(Boolean).join(" — ");
+    box.append(t);
+  }
+  return box;
+}
+
+function renderCombat() {
+  const box = $("combat"), actions = $("combat-actions");
+  actions.textContent = "";
+  const mine = members.find((m) => m.userId === me?.id);
+  const btn = (label, cmd) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.addEventListener("click", () => send(cmd)); actions.append(b); };
+  const fxBox = $("effects"); fxBox.textContent = "";
+  const inCombat = new Set();
+  if (!combat) {
+    box.innerHTML = 'Nessun combattimento. Il master scrive <code>/mostro Goblin x2 +2 pf 7 ca 15</code> e poi <code>/combattimento</code>.';
+    if (role === "master") btn("⚔️ Inizia combattimento", "/combattimento");
+  } else {
+    box.textContent = "";
+    const head = document.createElement("div");
+    head.innerHTML = `<b>${combat.status === "attivo" ? "Round " + combat.round : "In preparazione"}</b> <span id="timer"></span>`;
+    box.append(head);
+    for (const c of combat.order) {
+      const row = document.createElement("div");
+      row.className = "row" + (c.id === combat.turnOf ? " now" : "") + (c.out ? " out" : "");
+      const ini = document.createElement("span"); ini.className = "ini"; ini.textContent = c.initiative;
+      const name = document.createElement("span"); name.style.flex = "1";
+      const p = c.characterId ? chars.get(c.characterId) : null;
+      const hp = p ? `${p.currentHp}/${p.maxHp} PF` : c.hp != null ? `${c.hp}/${c.maxHp} PF` : c.health || "";
+      const death = p && p.currentHp === 0 && !c.out ? ` 💀 ${c.deathSaves.successes}✓ ${c.deathSaves.failures}✗` : "";
+      name.textContent = `${c.characterId ? "" : "👹 "}${c.name}${hp ? " · " + hp : ""}${death}${c.out ? " · " + c.out : ""}`;
+      row.append(ini, name); box.append(row);
+      const fx = effects.filter((e) => (c.characterId && e.characterId === c.characterId) || e.combatantId === c.id);
+      if (c.characterId) inCombat.add(c.characterId);
+      if (fx.length) box.append(tags(fx));
+    }
+    if (role === "master") {
+      if (combat.status === "attivo") btn("⏭ Avanti", "/avanti"); else btn("⚔️ Inizia", "/combattimento");
+      btn("🏁 Termina", "/termina");
+    } else if (combat.turnUserId === me?.id) {
+      btn("✅ Fine turno", "/fine");
+    }
+  }
+  const rest = effects.filter((e) => e.characterId && !inCombat.has(e.characterId));
+  if (rest.length === 0) fxBox.innerHTML = '<span style="color:var(--muted)">nessuno · es. <code>/effetto avvelenato 3 @Vex</code></span>';
+  for (const e of rest) { const d = document.createElement("div"); d.textContent = e.targetName + ":"; d.append(tags([e])); fxBox.append(d); }
+  tickTimer();
+}
+
+function tickTimer() {
+  const el = $("timer"); if (!el) return;
+  const dl = combat?.timer?.deadline;
+  if (!dl || combat.status !== "attivo") return void (el.textContent = "");
+  const left = Math.max(0, Math.round((new Date(dl) - Date.now()) / 1000));
+  const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), s = left % 60;
+  el.textContent = "⏱ " + (h ? `${h}h ${m}m` : `${m}:${String(s).padStart(2, "0")}`);
+}
+setInterval(tickTimer, 1000);
+
+// "Tocca a te": avviso nella pagina, titolo della scheda che lampeggia e notifica del browser.
+function notify(title, body) {
+  const b = $("banner"); b.textContent = `${title} ${body}`; b.classList.remove("hidden");
+  clearTimeout(notify.t); notify.t = setTimeout(() => b.classList.add("hidden"), 8000);
+  if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification(title, { body });
+  if (document.hidden) { const old = document.title; document.title = "🔔 " + title; window.addEventListener("focus", () => (document.title = old), { once: true }); }
+}
+$("banner").addEventListener("click", () => $("banner").classList.add("hidden"));
+$("notif").addEventListener("click", async () => {
+  if (!("Notification" in window)) return void ($("notif").textContent = "🔕 Non supportate");
+  const r = await Notification.requestPermission();
+  $("notif").textContent = r === "granted" ? "🔔 Notifiche attive" : "🔕 Notifiche bloccate";
+});
+
 let lastTyping = 0;
 $("msg").addEventListener("input", () => {
   if (Date.now() - lastTyping > 2000 && roomId) { lastTyping = Date.now(); ws.send(JSON.stringify({ type: "scrivendo", stanza: roomId })); }
@@ -174,7 +280,7 @@ $("msg").addEventListener("input", () => {
 $("send").addEventListener("submit", (e) => {
   e.preventDefault();
   const testo = $("msg").value.trim(); if (!testo || !roomId) return;
-  ws.send(JSON.stringify({ type: "scrivi", stanza: roomId, testo, clientId: crypto.randomUUID() }));
+  send(testo);
   $("msg").value = "";
 });
 

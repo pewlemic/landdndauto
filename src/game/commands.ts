@@ -4,7 +4,7 @@ import { type Advantage, DiceError } from "../core/dice.js";
 import { RulesError } from "../core/rules.js";
 import { ABILITIES, type Ability } from "../core/types.js";
 import { NotFoundError } from "../db/repository.js";
-import type { GameService, RollOptions } from "./service.js";
+import type { GameService, RollOptions, SpellOutcome } from "./service.js";
 
 export const HELP = [
   "/tira <formula>             es. /tira 2d6+3, /tira 4d6kh3",
@@ -13,6 +13,8 @@ export const HELP = [
   "/iniziativa",
   "/lancia <incantesimo> [ca N] [ts N] [slot N] [@Bersaglio]",
   "/danni N · /cura N · /riposo · /pe N · /scheda · /aiuto",
+  "/effetto <nome> [N round|min] [conc] [@Bersaglio] · /rimuovi <nome> [@Bersaglio] · /effetti",
+  "/ordine (turni del combattimento) · /fine (finisci il tuo turno)",
 ].join("\n");
 
 /** Esegue un comando per il personaggio indicato e restituisce la risposta da mostrare in chat. */
@@ -21,8 +23,13 @@ export interface CommandContext {
    * Trova il bersaglio di "@Nome". Di default cerca tra tutti i personaggi;
    * il server di chat lo limita a quelli presenti nella stanza.
    */
-  findTarget?: (name: string) => { id: number } | undefined;
+  findTarget?: (name: string) => CommandTarget | undefined;
+  /** Chiamata dopo ogni incantesimo riuscito: il server ci aggancia effetti a durata e danni ai mostri. */
+  afterCast?: (outcome: SpellOutcome, target: CommandTarget | undefined) => string[];
 }
+
+/** Un personaggio (id della scheda) o una creatura senza scheda, come i mostri del master. */
+export type CommandTarget = { id: number } | { creature: { id: number; name: string; armorClass: number | null } };
 
 export function runCommand(game: GameService, characterId: number, input: string, ctx: CommandContext = {}): string {
   const findTarget = ctx.findTarget ?? ((name: string) => game.repo.findCharacterByName(name));
@@ -50,22 +57,26 @@ export function runCommand(game: GameService, characterId: number, input: string
       case "lancia": {
         // Il bersaglio si indica con @Nome (es. "/lancia cura ferite @Brunilde").
         const at = rest.findIndex((w) => w.startsWith("@"));
-        let targetId: number | undefined;
+        let victim: CommandTarget | undefined;
         let args = rest;
         if (at >= 0) {
           const targetName = rest.slice(at).join(" ").slice(1);
-          const victim = findTarget(targetName);
+          victim = findTarget(targetName);
           if (!victim) return `⚠️ Nessun personaggio chiamato ${targetName}`;
-          targetId = victim.id;
           args = rest.slice(0, at);
         }
         const { name, nums } = splitNamed(args, ["ca", "ts", "slot"]);
-        return game.castSpell(characterId, name, {
-          armorClass: nums.ca,
+        const creature = victim && "creature" in victim ? victim.creature : undefined;
+        const outcome = game.castSpell(characterId, name, {
+          armorClass: nums.ca ?? creature?.armorClass ?? undefined,
           saveBonus: nums.ts,
           slotLevel: nums.slot,
-          characterId: targetId,
-        }).text;
+          characterId: victim && "id" in victim ? victim.id : undefined,
+        });
+        const extra = ctx.afterCast?.(outcome, victim) ?? [];
+        const onCreature = creature ? ` su ${creature.name}` : "";
+        const text = onCreature ? outcome.text.replace(/^(.+? lancia [^;(]+?)( \(slot|;|$)/, `$1${onCreature}$2`) : outcome.text;
+        return [text, ...extra].join("\n");
       }
       case "danni":
         return describeHp(game.applyDamage(characterId, toInt(rest[0])));

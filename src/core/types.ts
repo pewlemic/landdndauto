@@ -62,6 +62,10 @@ export interface Spell {
   /** Se true, chi lancia fa un tiro per colpire con incantesimo. */
   attackRoll: boolean;
   classes: string[]; // id delle classi che possono impararlo
+  /** Se true l'incantesimo richiede concentrazione: ne puoi mantenere uno solo alla volta. */
+  concentration?: boolean;
+  /** Effetto lasciato sul bersaglio finché dura (es. "paralizzato"); di default il nome dell'incantesimo. */
+  condition?: string | null;
 }
 
 export interface Character {

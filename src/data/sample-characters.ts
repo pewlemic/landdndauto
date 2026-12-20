@@ -27,7 +27,7 @@ export const SAMPLE_CHARACTERS: NewCharacter[] = [
     abilities: { FOR: 14, DES: 10, COS: 13, INT: 10, SAG: 16, CAR: 12 },
     armorClass: 16,
     skillProficiencies: ["medicina", "religione"],
-    knownSpells: ["fiamma-sacra", "luce", "cura-ferite", "parola-guaritrice"],
+    knownSpells: ["fiamma-sacra", "luce", "cura-ferite", "parola-guaritrice", "benedizione"],
   },
   {
     name: "Vex",
