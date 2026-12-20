@@ -104,9 +104,9 @@ percorso registra un account nuovo; quelli di prova `Giocatore1`…`Giocatore4` 
 | Livello | Cosa aggiunge |
 |---|---|
 | Giocatore | crea il personaggio, entra nelle stanze; (in arrivo) messaggi privati, leggere e scrivere nelle bacheche |
-| Master | apre stanze e ne fa il master; (in arrivo) pannello del master |
+| Master | apre stanze e ne fa il master; pannello del master |
 | Moderatore | vede gli account, sospende e riattiva quelli di livello inferiore; (in arrivo) modera bacheche e segnalazioni |
-| Admin | cambia livello e permessi singoli degli account; (in arrivo) pannello di amministrazione |
+| Admin | cambia livello e permessi singoli degli account; riepilogo del gioco; gestisce tutte le stanze |
 
 - I nuovi account partono come **Giocatore**. Chi aveva già aperto una stanza diventa **Master** con la migrazione.
 - L'admin può anche **concedere o togliere un singolo permesso** a un account (es. un giocatore che può aprire stanze).
@@ -114,7 +114,7 @@ percorso registra un account nuovo; quelli di prova `Giocatore1`…`Giocatore4` 
 - Un account **sospeso** (per N giorni o a tempo indeterminato) viene scollegato subito e non può accedere fino alla scadenza.
 - Il server controlla sempre i permessi; pagina e app li usano solo per mostrare o nascondere i tasti.
 - Tutto è in `src/shared/permissions.ts`: per cambiare cosa può fare un livello basta modificare quella tabella.
-- Ogni cambio finisce nel registro (`account_log`). Nella pagina web il tasto **🛡️ Account** (moderatori e admin) apre la gestione.
+- Ogni cambio finisce nel registro (`account_log`), insieme alle azioni sulle stanze. Nella pagina web il tasto **🛡️ Pannello staff** (moderatori e admin) apre la gestione.
 - Su un server nuovo il primo admin si crea dalla riga di comando: `npm run admin -- NomeAccount`
   (oppure `npm run admin -- NomeAccount master`; `npm run admin` da solo elenca gli account con il livello).
 
@@ -123,6 +123,43 @@ API: `GET /api/permessi` (livelli e permessi), `GET /api/io` (dà anche `utente.
 `POST /api/admin/utenti/:id/ruolo {ruolo}`, `POST /api/admin/utenti/:id/permessi {permesso, concesso: true|false|null}`,
 `POST /api/admin/utenti/:id/sospendi {giorni|null, motivo}`, `POST /api/admin/utenti/:id/riattiva`.
 
+## Pannelli di gestione
+
+**🎲 Pannello del master** (livello Master e sopra; nella pagina web in alto, nell'app nell'elenco delle stanze):
+
+- le sue stanze: codice d'invito (copia, nuovo codice), rinomina, **chiudi** (si legge ma non si scrive, il combattimento finisce) e riapri;
+- i giocatori con il personaggio (PF, CA, PE): **PE**, **danni**, **cura**, "PE a tutti", "riposo lungo per tutti", **allontana**
+  (esce anche dall'ordine dei turni; per rientrare serve il codice d'invito);
+- il combattimento: ordine, PF dei mostri, Inizia / Avanti / Timer / Termina, danni e cure ai mostri, effetti;
+- il **bestiario**: 8 schede di base dall'SRD 5.2 (Goblin, Lupo, Scheletro, Zombi, Bandito, Ogre, Guardia, Popolano) più le proprie
+  (mostri e **PNG**, con PF anche come formula di dadi, CA, iniziativa e note). **Schiera** ne mette N nel combattimento con
+  l'iniziativa tirata in automatico; un PNG si può anche **far parlare** in chat;
+- il registro della stanza (chi ha chiuso, allontanato, cambiato codice...).
+
+I comandi di gioco del pannello passano dalla chat come se il master li scrivesse (`@Nome /pe 300`...): restano nella cronologia.
+
+**🛡️ Pannello staff** (moderatori e admin): **Riepilogo** con i numeri del gioco (admin), **Account** con ricerca, livello,
+sospensioni ed eccezioni ai permessi (moderatori: solo vedere e sospendere), **Stanze** (admin: tutte le stanze, chiudi/riapri,
+"Gestisci" apre la stanza nel pannello del master, dove l'admin può anche **cambiare il master**), **Registro** dello staff.
+L'app ha una versione essenziale (i permessi singoli si cambiano dalla pagina web).
+
+| Metodo e indirizzo | Cosa fa |
+|---|---|
+| `GET /api/master/stanze` | le stanze di cui sei master |
+| `GET /api/master/stanze/:id` | stanza, membri, personaggi, combattimento (vista del master), effetti, registro |
+| `POST /api/master/stanze/:id/rinomina` | `{nome}` |
+| `POST /api/master/stanze/:id/codice` | nuovo codice d'invito |
+| `POST /api/master/stanze/:id/chiudi` · `/riapri` | chiude o riapre la stanza |
+| `POST /api/master/stanze/:id/espelli` | `{utente, motivo?}` allontana un giocatore |
+| `POST /api/master/stanze/:id/schiera` | `{scheda, quanti}` schiera dal bestiario nel combattimento |
+| `POST /api/master/stanze/:id/master` | `{utente}` solo admin: nuovo master (il vecchio esce) |
+| `GET /api/master/bestiario` · `POST /api/master/bestiario` | schede di base e tue · nuova scheda `{tipo, nome, pf, ca, iniziativa, note}` |
+| `POST /api/master/bestiario/:id` · `DELETE /api/master/bestiario/:id` | modifica · cancella una tua scheda |
+| `GET /api/admin/stanze` · `GET /api/admin/statistiche` | tutte le stanze · numeri del gioco (admin) |
+| `GET /api/admin/registro?utente=&stanza=` | registro dello staff, filtrabile |
+
+Le azioni sulle stanze le può fare il master della stanza oppure chi ha il permesso `stanze.gestisci` (admin).
+
 **WebSocket** su `ws://localhost:3000/ws?token=<token>`, messaggi JSON:
 
 - dal client: `{type:"entra", stanza, dopo?}`, `{type:"scrivi", stanza, testo, clientId?}`,
@@ -130,7 +167,7 @@ API: `GET /api/permessi` (livelli e permessi), `GET /api/io` (dà anche `utente.
 - dal server: `benvenuto`, `stanza` (stato completo, con combattimento ed effetti), `evento`, `personaggio` (scheda aggiornata),
   `presenza` (chi è online), `scrivendo`, `inviato` (conferma di un `clientId`), `combattimento`
   (ordine, round, turno, timer ed effetti; i PF dei mostri solo al master), `notifica` ("tocca a te"),
-  `account` (livello o permessi cambiati), `errore`, `pong`. Un account sospeso viene chiuso con il codice 4003.
+  `account` (livello o permessi cambiati), `uscito` (non sei più nella stanza), `errore`, `pong`. Un account sospeso viene chiuso con il codice 4003.
 
 ## Combattimento ed effetti (automazioni)
 
@@ -204,6 +241,7 @@ src/
   server/
     auth.ts      password (scrypt), token, codici d'invito
     accounts.ts  livelli di account, permessi singoli, sospensioni, registro dello staff
+    management.ts pannelli del master e dell'admin: stanze, giocatori, bestiario, statistiche
     errors.ts    errori di accesso (401) e di permesso (403)
     rooms.ts     utenti, stanze, membri ed eventi nel database
     chat.ts      logica della chat: permessi master/giocatore, comandi, eventi (senza rete)

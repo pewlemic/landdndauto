@@ -25,7 +25,7 @@ export const PERMISSIONS = {
   "bacheche.scrivi": "Aprire discussioni e rispondere nelle bacheche (futuro)",
   // master
   "stanze.crea": "Aprire stanze di gioco e farne il master",
-  "pannello.master": "Pannello del master: partite, mostri e PNG (futuro)",
+  "pannello.master": "Pannello del master: le sue stanze, i giocatori, il bestiario di mostri e PNG, il combattimento",
   // moderatore
   "utenti.vedi": "Vedere l'elenco degli account",
   "utenti.sospendi": "Sospendere e riattivare gli account di livello inferiore",
@@ -33,7 +33,8 @@ export const PERMISSIONS = {
   "messaggi.modera": "Leggere le segnalazioni dei messaggi privati (futuro)",
   // admin
   "utenti.ruoli": "Cambiare il livello degli account e i permessi singoli",
-  "pannello.admin": "Pannello di amministrazione (futuro)",
+  "pannello.admin": "Pannello di amministrazione: statistiche del gioco",
+  "stanze.gestisci": "Gestire tutte le stanze: chiuderle, riaprirle, cambiarne il master, allontanare giocatori",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
@@ -43,7 +44,7 @@ export const ROLE_PERMISSIONS: Record<AccountRole, Permission[]> = {
   giocatore: ["gioco.gioca", "messaggi.privati", "bacheche.leggi", "bacheche.scrivi"],
   master: ["stanze.crea", "pannello.master"],
   moderatore: ["utenti.vedi", "utenti.sospendi", "bacheche.modera", "messaggi.modera"],
-  admin: ["utenti.ruoli", "pannello.admin"],
+  admin: ["utenti.ruoli", "pannello.admin", "stanze.gestisci"],
 };
 
 export function roleRank(role: AccountRole): number {

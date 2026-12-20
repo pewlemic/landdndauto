@@ -73,7 +73,7 @@ src/api.ts            chiamate HTTP al server
 src/useRoom.ts        WebSocket della stanza con riconnessione automatica (anche stato del combattimento e avvisi)
 src/notifications.ts  notifiche "tocca a te": locali con l'app aperta, push con l'app chiusa
 src/storage.ts        accesso salvato (SecureStore sul telefono, localStorage sul web)
-src/screens/          Accesso, Il tuo personaggio, Crea personaggio, Stanze, Stanza
+src/screens/          Accesso, Il tuo personaggio, Crea personaggio, Stanze, Stanza, Pannello master, Pannello staff
 src/components/       Scheda del personaggio, pannello dei turni, pulsanti, barre, finestre dal basso
 ```
 

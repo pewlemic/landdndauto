@@ -1,7 +1,13 @@
 // Test della logica pura dell'app mobile (mobile/src/logic.ts), che usa le regole condivise.
 import { describe, expect, it } from "vitest";
 import {
+  assignableRoles,
   assignScores,
+  canActOn,
+  logLine,
+  panelCommand,
+  roomStatus,
+  shortDate,
   buildOutgoing,
   canCast,
   castCommand,
@@ -196,5 +202,28 @@ describe("combattimento nell'app", () => {
     expect(effectLabel(effects[1]!)).toBe("🧠 Benedizione");
     expect(effectsOutsideCombat(combat, effects).map((e) => e.targetName)).toEqual(["Ugo"]);
     expect(effectsOutsideCombat(null, effects)).toHaveLength(2);
+  });
+});
+
+describe("pannelli di gestione nell'app", () => {
+  it("canActOn e assignableRoles seguono le stesse regole del server", () => {
+    const mod = { id: 1, role: "moderatore" as const };
+    expect(canActOn(mod, { id: 2, role: "master" })).toBe(true);
+    expect(canActOn(mod, { id: 2, role: "moderatore" })).toBe(false);
+    expect(canActOn(mod, { id: 1, role: "giocatore" })).toBe(false);
+    expect(canActOn({ id: 1, role: "admin" }, { id: 2, role: "admin" })).toBe(true);
+    expect(assignableRoles("moderatore")).toEqual(["giocatore", "master"]);
+    expect(assignableRoles("admin")).toEqual(["giocatore", "master", "moderatore", "admin"]);
+  });
+
+  it("stato della stanza, comandi del pannello, date e registro", () => {
+    const room = { id: 1, name: "Cripta", inviteCode: "ABC123", closedAt: "2026-12-20T10:00:00Z", masterId: 1, masterName: "M", players: 1, combat: "attivo" as const, lastActivity: null, createdAt: "" };
+    expect(roomStatus(room)).toBe("1 giocatore · 🔒 chiusa · ⚔️ combattimento in corso");
+    expect(panelCommand("pe", "Sorella Mirta", 300)).toBe("@Sorella Mirta /pe 300");
+    expect(shortDate("2026-12-20 22:05:00")).toBe("20/12, 23:05"); // UTC di SQLite → ora italiana
+    expect(shortDate(null)).toBe("—");
+    expect(
+      logLine({ id: 1, actorName: "Bea", targetId: 2, targetName: "Ugo", roomId: 1, roomName: "Bosco", action: "stanza", detail: "allontanato dalla stanza", createdAt: "2026-12-20 22:05:00" }),
+    ).toBe("20/12, 23:05 · Bea → Ugo [Bosco] · stanza: allontanato dalla stanza");
   });
 });

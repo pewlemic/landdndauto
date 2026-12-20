@@ -131,6 +131,7 @@ export class ChatService {
   joinByCode(user: User, code: string): Room {
     const room = this.rooms.findRoomByCode(code);
     if (!room) throw new NotFoundError("Codice d'invito non valido");
+    if (room.closedAt) throw new ForbiddenError(`La stanza "${room.name}" è chiusa`);
     const m = this.rooms.member(room.id, user.id);
     if (m && (m.role === "master" || m.characterId !== null)) return room;
     this.accounts.require(user.id, "gioco.gioca");
@@ -178,8 +179,10 @@ export class ChatService {
   leave(user: User, roomId: number): void {
     const m = this.requireMember(user, roomId);
     if (m.role === "master") throw new ForbiddenError("Il master non può lasciare la propria stanza");
+    const combatLines = m.characterId ? this.combat.removeCharacter(roomId, m.characterId) : [];
     this.rooms.removeMember(roomId, user.id);
-    this.system(roomId, `${user.name} lascia la stanza`);
+    this.system(roomId, [`${user.name} lascia la stanza`, ...combatLines].join("\n"));
+    this.flush();
   }
 
   requireMember(user: User, roomId: number): Member {
@@ -202,6 +205,7 @@ export class ChatService {
       const previous = this.rooms.eventByClientId(roomId, user.id, clientId);
       if (previous) return { event: previous, isNew: false, changed: [] };
     }
+    if (this.rooms.getRoom(roomId).closedAt) throw new ForbiddenError("La stanza è chiusa: si può leggere ma non scrivere");
     const text = rawText.trim();
     if (text === "") throw new ForbiddenError("Messaggio vuoto");
     if (text.length > MAX_MESSAGE_LENGTH) throw new ForbiddenError(`Messaggio troppo lungo (max ${MAX_MESSAGE_LENGTH} caratteri)`);
@@ -424,6 +428,37 @@ export class ChatService {
 
   private privateNote(who: Member, input: string, text: string): Draft {
     return { kind: "comando", input, text, visibleTo: who.userId, characterId: who.characterId };
+  }
+
+  /**
+   * Il master schiera mostri o PNG dal bestiario del pannello: compare in chat come un suo comando,
+   * con l'iniziativa tirata in automatico come per /mostro.
+   */
+  deployMonsters(
+    userId: number,
+    roomId: number,
+    g: { name: string; count: number; bonus: number; hp: string | null; armorClass: number | null },
+  ): RoomEvent {
+    if (this.rooms.getRoom(roomId).closedAt) throw new ForbiddenError("La stanza è chiusa");
+    let text: string;
+    try {
+      text = this.combat.addMonsterGroup(roomId, g);
+    } catch (err) {
+      if (err instanceof CombatError) throw new ForbiddenError(err.message);
+      throw err;
+    }
+    const input = `📖 dal bestiario: ${g.name}${g.count > 1 ? ` x${g.count}` : ""}`;
+    const event = this.rooms.addEvent({ roomId, userId, kind: "comando", input, text });
+    this.emit(event, []);
+    this.flush();
+    return event;
+  }
+
+  /** Messaggio di sistema dai pannelli di gestione (giocatore allontanato, stanza chiusa...). */
+  announce(roomId: number, text: string): RoomEvent {
+    const event = this.system(roomId, text);
+    this.flush();
+    return event;
   }
 
   private system(roomId: number, text: string, changed: Character[] = []): RoomEvent {

@@ -107,20 +107,29 @@ export class AccountService {
     };
   }
 
-  log(actorId: number, targetId?: number): AccountLogEntry[] {
+  /** Registro dello staff, il più recente prima. Filtri facoltativi: un account, una stanza. */
+  log(actorId: number, targetId?: number, opts: { roomId?: number } = {}): AccountLogEntry[] {
     this.require(actorId, "utenti.vedi");
+    return this.logEntries({ targetId, roomId: opts.roomId });
+  }
+
+  /** Il registro senza controllo dei permessi (lo usa anche il pannello del master per le sue stanze). */
+  logEntries(f: { targetId?: number; roomId?: number }): AccountLogEntry[] {
     const rows = this.db
       .prepare(
-        `SELECT l.*, a.name AS actor_name, t.name AS target_name FROM account_log l
+        `SELECT l.*, a.name AS actor_name, t.name AS target_name, r.name AS room_name FROM account_log l
          LEFT JOIN users a ON a.id = l.actor_id LEFT JOIN users t ON t.id = l.target_id
-         WHERE ?1 IS NULL OR l.target_id = ?1 ORDER BY l.id DESC LIMIT 200`,
+         LEFT JOIN rooms r ON r.id = l.room_id
+         WHERE (?1 IS NULL OR l.target_id = ?1) AND (?2 IS NULL OR l.room_id = ?2) ORDER BY l.id DESC LIMIT 200`,
       )
-      .all(targetId ?? null) as Row[];
+      .all(f.targetId ?? null, f.roomId ?? null) as Row[];
     return rows.map((r) => ({
       id: r.id as number,
       actorName: (r.actor_name as string | null) ?? null,
       targetId: (r.target_id as number | null) ?? null,
       targetName: (r.target_name as string | null) ?? null,
+      roomId: (r.room_id as number | null) ?? null,
+      roomName: (r.room_name as string | null) ?? null,
       action: r.action as string,
       detail: r.detail as string,
       createdAt: r.created_at as string,
@@ -206,9 +215,10 @@ export class AccountService {
     }
   }
 
-  private record(actorId: number | null, targetId: number, action: string, detail: string) {
+  /** Scrive una riga nel registro dello staff. */
+  record(actorId: number | null, targetId: number | null, action: string, detail: string, roomId: number | null = null) {
     this.db
-      .prepare("INSERT INTO account_log (actor_id, target_id, action, detail) VALUES (?, ?, ?, ?)")
-      .run(actorId, targetId, action, detail);
+      .prepare("INSERT INTO account_log (actor_id, target_id, action, detail, room_id) VALUES (?, ?, ?, ?, ?)")
+      .run(actorId, targetId, action, detail, roomId);
   }
 }

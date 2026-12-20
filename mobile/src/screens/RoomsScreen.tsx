@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
 import type { CharacterClass } from "../../../src/core/types.js";
-import type { MeResponse } from "../../../src/shared/chat-types.js";
+import type { MeResponse, User } from "../../../src/shared/chat-types.js";
 import { type Api, ApiError } from "../api";
 import { hasPermission } from "../../../src/shared/permissions.js";
 import { Button } from "../components/Button";
@@ -13,10 +13,12 @@ interface Props {
   classes: CharacterClass[];
   onOpenRoom: (id: number) => void;
   onNewCharacter: () => void;
+  /** Apre il pannello del master o quello dello staff. */
+  onOpenPanel: (user: User, panel: "master" | "staff") => void;
   onLogout: () => void;
 }
 
-export function RoomsScreen({ api, classes, onOpenRoom, onNewCharacter, onLogout }: Props) {
+export function RoomsScreen({ api, classes, onOpenRoom, onNewCharacter, onOpenPanel, onLogout }: Props) {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [code, setCode] = useState("");
@@ -79,11 +81,22 @@ export function RoomsScreen({ api, classes, onOpenRoom, onNewCharacter, onLogout
 
       {error ? <Text style={[ui.error, { marginBottom: 12 }]}>{error}</Text> : null}
 
+      {me && (hasPermission(me.utente, "pannello.master") || hasPermission(me.utente, "utenti.vedi")) ? (
+        <View style={[ui.row, { gap: 8, marginBottom: 12 }]}>
+          {hasPermission(me.utente, "pannello.master") ? (
+            <Button testID="pannello-master" title="🎲 Pannello master" variant="secondary" style={{ flex: 1 }} onPress={() => onOpenPanel(me.utente, "master")} />
+          ) : null}
+          {hasPermission(me.utente, "utenti.vedi") ? (
+            <Button testID="pannello-staff" title="🛡️ Staff" variant="secondary" style={{ flex: 1 }} onPress={() => onOpenPanel(me.utente, "staff")} />
+          ) : null}
+        </View>
+      ) : null}
+
       {me && me.stanze.length === 0 ? <Text style={[ui.muted, { marginBottom: 12 }]}>Non sei ancora in nessuna stanza: entra con un codice o creane una.</Text> : null}
       {me?.stanze.map((r) => (
         <Pressable key={r.id} testID={`stanza-${r.id}`} onPress={() => onOpenRoom(r.id)} style={({ pressed }) => [ui.card, pressed && { opacity: 0.7 }]}>
           <View style={[ui.row, { justifyContent: "space-between" }]}>
-            <Text style={[ui.text, { fontSize: 18, fontWeight: "700" }]}>🏰 {r.name}</Text>
+            <Text style={[ui.text, { fontSize: 18, fontWeight: "700" }]}>🏰 {r.name}{r.closedAt ? " 🔒" : ""}</Text>
             <Text style={{ color: r.role === "master" ? colors.gold : colors.blue, fontWeight: "700" }}>{r.role === "master" ? "Master" : "Giocatore"}</Text>
           </View>
           {r.inviteCode ? <Text style={[ui.muted, { marginTop: 4 }]}>Codice d'invito: {r.inviteCode}</Text> : null}

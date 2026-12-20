@@ -13,7 +13,8 @@ import {
   spellSaveDc,
 } from "../../src/core/rules.js";
 import { ABILITIES, ABILITY_NAMES, type Ability, type AbilityScores, type Background, type Character, type CharacterClass, type Skill, type Spell } from "../../src/core/types.js";
-import type { ActiveEffect, CombatState, Member, Role, RoomEvent } from "../../src/shared/chat-types.js";
+import type { AccountLogEntry, ActiveEffect, CombatState, ManagedRoom, Member, Role, RoomEvent } from "../../src/shared/chat-types.js";
+import { ACCOUNT_ROLES, type AccountRole } from "../../src/shared/permissions.js";
 
 export { formatModifier };
 
@@ -292,4 +293,48 @@ export function toggleLimited(list: string[], id: string, max: number): string[]
 
 function clamp(n: number): number {
   return Math.max(0, Math.min(1, Number.isFinite(n) ? n : 0));
+}
+
+// ---------- Pannelli di gestione ----------
+
+/** Data del server (ISO, oppure "AAAA-MM-GG HH:MM:SS" in UTC come la salva SQLite) in breve, ora italiana. */
+export function shortDate(t: string | null | undefined): string {
+  if (!t) return "—";
+  const d = new Date(t.includes("T") ? t : t.replace(" ", "T") + "Z");
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("it-IT", { timeZone: "Europe/Rome", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+/** Si agisce solo su account di livello più basso del proprio (l'admin anche sugli admin), mai su sé stessi. */
+export function canActOn(me: { id: number; role: AccountRole }, target: { id: number; role: AccountRole }): boolean {
+  if (me.id === target.id) return false;
+  return me.role === "admin" || ACCOUNT_ROLES.indexOf(target.role) < ACCOUNT_ROLES.indexOf(me.role);
+}
+
+/** Livelli che `me` può assegnare (l'admin tutti, gli altri solo quelli sotto il proprio). */
+export function assignableRoles(me: AccountRole): AccountRole[] {
+  return ACCOUNT_ROLES.filter((r) => me === "admin" || ACCOUNT_ROLES.indexOf(r) < ACCOUNT_ROLES.indexOf(me));
+}
+
+/** Riga di stato di una stanza nei pannelli: giocatori, chiusa, combattimento. */
+export function roomStatus(r: ManagedRoom): string {
+  return [
+    `${r.players} ${r.players === 1 ? "giocatore" : "giocatori"}`,
+    r.closedAt ? "🔒 chiusa" : null,
+    r.combat ? `⚔️ ${r.combat === "attivo" ? "combattimento in corso" : "combattimento in preparazione"}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Comando di chat che il pannello del master manda per un personaggio o un mostro. */
+export function panelCommand(action: "pe" | "danni" | "cura", name: string, amount: number): string {
+  return `@${name} /${action} ${amount}`;
+}
+
+/** Riga del registro dello staff, uguale nella pagina web e nell'app. */
+export function logLine(e: AccountLogEntry): string {
+  const who = e.targetName ? ` → ${e.targetName}` : "";
+  const where = e.roomName ? ` [${e.roomName}]` : "";
+  return `${shortDate(e.createdAt)} · ${e.actorName ?? "riga di comando"}${who}${where} · ${e.action}: ${e.detail}`;
 }

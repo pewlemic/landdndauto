@@ -1,6 +1,20 @@
 // Chiamate HTTP al server di gioco (vedi la tabella "API HTTP" nel README principale).
 import type { Character } from "../../src/core/types.js";
-import type { ActiveEffect, CombatState, LoginResponse, MeResponse, Member, RoomEvent, RulesResponse } from "../../src/shared/chat-types.js";
+import type {
+  AccountLogEntry,
+  AccountRole,
+  AccountSummary,
+  ActiveEffect,
+  AdminStats,
+  CombatState,
+  LoginResponse,
+  ManagedRoom,
+  MeResponse,
+  Member,
+  MonsterTemplate,
+  RoomEvent,
+  RulesResponse,
+} from "../../src/shared/chat-types.js";
 
 export class ApiError extends Error {
   constructor(
@@ -13,7 +27,7 @@ export class ApiError extends Error {
 
 export interface RoomState {
   type: "stanza";
-  stanza: { id: number; name: string; inviteCode: string | null; ruolo: string };
+  stanza: { id: number; name: string; inviteCode: string | null; ruolo: string; closedAt: string | null };
   membri: Member[];
   personaggi: Character[];
   eventi: RoomEvent[];
@@ -36,6 +50,26 @@ export interface NewCharacterInput {
   abilita: string[];
   maestria: string[];
   incantesimi: string[];
+}
+
+/** Una stanza vista dal pannello del master (o dell'admin). */
+export interface ManagedRoomDetail {
+  stanza: ManagedRoom;
+  membri: Member[];
+  personaggi: Character[];
+  combattimento: CombatState | null;
+  effetti: ActiveEffect[];
+  registro: AccountLogEntry[];
+}
+
+/** Scheda del bestiario come la manda l'app (stessi nomi dell'API). */
+export interface TemplateInput {
+  tipo: "mostro" | "png";
+  nome: string;
+  pf: string | null;
+  ca: number | null;
+  iniziativa: number;
+  note: string;
 }
 
 export class Api {
@@ -100,5 +134,53 @@ export class Api {
   }
   leaveRoom(roomId: number) {
     return this.request<{ ok: true }>("POST", `/api/stanze/${roomId}/lascia`);
+  }
+  /** Scrive in chat via HTTP (dal pannello del master: PE, danni, avanti...). */
+  say(roomId: number, testo: string) {
+    return this.request<RoomEvent>("POST", `/api/stanze/${roomId}/scrivi`, { testo });
+  }
+
+  // ---------- Pannello del master ----------
+  masterRooms() {
+    return this.request<ManagedRoom[]>("GET", "/api/master/stanze");
+  }
+  masterRoom(id: number) {
+    return this.request<ManagedRoomDetail>("GET", `/api/master/stanze/${id}`);
+  }
+  /** Azioni sulla stanza: rinomina, codice, chiudi, riapri, espelli, master (admin), schiera. */
+  roomAction(id: number, action: "rinomina" | "codice" | "chiudi" | "riapri" | "espelli" | "master" | "schiera", body: object = {}) {
+    return this.request<ManagedRoom>("POST", `/api/master/stanze/${id}/${action}`, body);
+  }
+  templates() {
+    return this.request<MonsterTemplate[]>("GET", "/api/master/bestiario");
+  }
+  saveTemplate(input: TemplateInput, id?: number) {
+    return this.request<MonsterTemplate>("POST", id ? `/api/master/bestiario/${id}` : "/api/master/bestiario", input);
+  }
+  deleteTemplate(id: number) {
+    return this.request<{ ok: true }>("DELETE", `/api/master/bestiario/${id}`);
+  }
+
+  // ---------- Pannello staff ----------
+  stats() {
+    return this.request<AdminStats>("GET", "/api/admin/statistiche");
+  }
+  accounts() {
+    return this.request<AccountSummary[]>("GET", "/api/admin/utenti");
+  }
+  allRooms() {
+    return this.request<ManagedRoom[]>("GET", "/api/admin/stanze");
+  }
+  staffLog() {
+    return this.request<AccountLogEntry[]>("GET", "/api/admin/registro");
+  }
+  setRole(userId: number, ruolo: AccountRole) {
+    return this.request<AccountSummary>("POST", `/api/admin/utenti/${userId}/ruolo`, { ruolo });
+  }
+  suspend(userId: number, giorni: number | null, motivo: string | null) {
+    return this.request<AccountSummary>("POST", `/api/admin/utenti/${userId}/sospendi`, { giorni, motivo });
+  }
+  reactivate(userId: number) {
+    return this.request<AccountSummary>("POST", `/api/admin/utenti/${userId}/riattiva`, {});
   }
 }

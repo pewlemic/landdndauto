@@ -247,4 +247,34 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX account_log_target ON account_log(target_id, id);
   `,
+  /* 7: pannelli di gestione: stanze chiuse, registro delle stanze, bestiario del master */ `
+  ALTER TABLE rooms ADD COLUMN closed_at TEXT;          -- NULL = aperta; chiusa = si legge ma non si scrive
+  -- Il registro dello staff segna anche le azioni sulle stanze (chiusure, giocatori allontanati...).
+  ALTER TABLE account_log ADD COLUMN room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL;
+  CREATE INDEX account_log_room ON account_log(room_id, id);
+
+  -- Bestiario: mostri e PNG pronti da schierare nel combattimento con un tocco.
+  -- owner_id NULL = scheda di base, visibile a tutti i master (dati dell'SRD 5.2).
+  CREATE TABLE monster_templates (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id    INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL DEFAULT 'mostro' CHECK (kind IN ('mostro','png')),
+    name        TEXT NOT NULL,
+    hp          TEXT,                 -- formula dei PF, es. "2d8+2" (tirata a ogni schieramento) o un numero
+    armor_class INTEGER,
+    init_bonus  INTEGER NOT NULL DEFAULT 0,
+    notes       TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX monster_templates_owner ON monster_templates(owner_id);
+  INSERT INTO monster_templates (owner_id, kind, name, hp, armor_class, init_bonus, notes) VALUES
+    (NULL, 'mostro', 'Goblin', '3d6', 15, 2, 'Scimitarra +4 (1d6+2 taglienti), arco corto +4 (1d6+2 perforanti)'),
+    (NULL, 'mostro', 'Lupo', '2d8+2', 12, 2, 'Morso +4 (1d6+2 perforanti), può buttare a terra'),
+    (NULL, 'mostro', 'Scheletro', '2d8+4', 14, 3, 'Spada corta +5 (1d6+3), arco corto +5 (1d6+3); vulnerabile ai contundenti'),
+    (NULL, 'mostro', 'Zombi', '2d8+6', 8, -2, 'Schianto +3 (1d8+1 contundenti); Tenacia da non morto'),
+    (NULL, 'mostro', 'Bandito', '2d8+2', 12, 1, 'Scimitarra +3 (1d6+1), balestra leggera +3 (1d8+1)'),
+    (NULL, 'mostro', 'Ogre', '8d10+24', 11, -1, 'Randello pesante +6 (2d8+4 contundenti), giavellotto +6 (2d6+4)'),
+    (NULL, 'png', 'Guardia', '2d8+2', 16, 1, 'Lancia +3 (1d6+1 perforanti)'),
+    (NULL, 'png', 'Popolano', '1d8', 10, 0, 'Bastone +2 (1d4 contundenti)');
+  `,
 ];
