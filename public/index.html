@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Land · chat di prova</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f4ef; --fg:#1d1b18; --muted:#6b665d; --card:#fff; --line:#ddd8cd; --accent:#8a3b12; --sys:#55606e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#191816; --fg:#ece8e1; --muted:#9a948a; --card:#23211e; --line:#3a3732; --accent:#e08a5b; --sys:#9fb0c3; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:10px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; }
+  main { display:grid; grid-template-columns: 1fr 280px; height: calc(100vh - 52px); }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; height:auto; } }
+  #log { overflow-y:auto; padding:12px 16px; display:flex; flex-direction:column; gap:6px; }
+  .ev { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:6px 10px; white-space:pre-wrap; }
+  .ev .who { font-weight:600; margin-right:6px; }
+  .ev .in { color:var(--muted); font-family: ui-monospace, monospace; font-size:13px; display:block; }
+  .ev.sistema { background:transparent; border:none; color:var(--sys); font-style:italic; padding:2px 10px; }
+  .ev.narrazione { border-left:4px solid var(--accent); font-style:italic; }
+  .ev.privato { border-style:dashed; }
+  aside { border-left:1px solid var(--line); padding:12px; overflow-y:auto; }
+  aside h2 { font-size:14px; margin:12px 0 6px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  .pg { margin-bottom:8px; }
+  .bar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; }
+  .bar > span { display:block; height:100%; background:#3c9a4f; }
+  form#send { display:flex; gap:8px; padding:10px 16px; border-top:1px solid var(--line); }
+  input, button, select { font:inherit; padding:7px 10px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--fg); }
+  button { cursor:pointer; background:var(--accent); color:#fff; border:none; }
+  #msg { flex:1; }
+  .col { display:flex; flex-direction:column; min-height:0; }
+  #login { max-width:360px; margin:40px auto; display:flex; flex-direction:column; gap:8px; padding:16px; }
+  #status, #typing { color:var(--muted); font-size:13px; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<section id="login">
+  <h1>Land · chat di prova</h1>
+  <p>Dopo <code>npm run db:reset</code> puoi entrare come <b>Master</b> o <b>Giocatore1</b>…<b>Giocatore4</b>, password <code>prova1234</code>.</p>
+  <input id="name" placeholder="Nome" autocomplete="username">
+  <input id="pass" type="password" placeholder="Password" autocomplete="current-password">
+  <button id="do-login">Accedi</button>
+  <span id="login-err" style="color:#c33"></span>
+</section>
+
+<section id="game" class="hidden">
+  <header>
+    <h1>Land</h1>
+    <select id="rooms"></select>
+    <span id="invite"></span>
+    <span id="status">non connesso</span>
+  </header>
+  <main>
+    <div class="col">
+      <div id="log"></div>
+      <div id="typing" style="padding:0 16px; min-height:18px;"></div>
+      <form id="send"><input id="msg" placeholder="Scrivi un messaggio o un comando, es. /prova furtività" autocomplete="off"><button>Invia</button></form>
+    </div>
+    <aside>
+      <h2>Personaggi</h2><div id="chars"></div>
+      <h2>Membri</h2><div id="members"></div>
+    </aside>
+  </main>
+</section>
+
+<script>
+// Client minimo, solo per provare il server dal browser prima che esista l'app mobile.
+const $ = (id) => document.getElementById(id);
+let token = localStorage.getItem("land-token");
+let me = null, ws = null, roomId = null, lastId = 0, members = [], online = [], chars = new Map();
+const seen = new Set();
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.errore || res.statusText);
+  return data;
+}
+
+$("do-login").addEventListener("click", async () => {
+  try {
+    const r = await api("/api/accedi", { nome: $("name").value, password: $("pass").value });
+    token = r.token; localStorage.setItem("land-token", token); start();
+  } catch (e) { $("login-err").textContent = e.message; }
+});
+
+async function start() {
+  let info;
+  try { info = await api("/api/io"); } catch { localStorage.removeItem("land-token"); token = null; return; }
+  me = info.utente;
+  $("login").classList.add("hidden"); $("game").classList.remove("hidden");
+  const sel = $("rooms"); sel.textContent = "";
+  for (const r of info.stanze) {
+    const o = document.createElement("option"); o.value = r.id; o.textContent = `${r.name} (${r.role})`; sel.append(o);
+  }
+  sel.addEventListener("change", () => openRoom(Number(sel.value)));
+  connect();
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}`);
+  ws.addEventListener("open", () => { $("status").textContent = "connesso come " + me.name; const v = Number($("rooms").value); if (v) openRoom(v, true); });
+  ws.addEventListener("close", () => { $("status").textContent = "disconnesso, riprovo…"; setTimeout(connect, 2000); });
+  ws.addEventListener("message", (e) => handle(JSON.parse(e.data)));
+}
+
+function openRoom(id, resume) {
+  if (roomId && roomId !== id) ws.send(JSON.stringify({ type: "esci", stanza: roomId }));
+  if (roomId !== id) { roomId = id; lastId = 0; seen.clear(); $("log").textContent = ""; }
+  // Alla riconnessione chiede solo gli eventi persi.
+  ws.send(JSON.stringify(resume && lastId ? { type: "entra", stanza: id, dopo: lastId } : { type: "entra", stanza: id }));
+}
+
+function handle(m) {
+  if (m.type === "stanza") {
+    $("invite").textContent = m.stanza.inviteCode ? "codice d'invito: " + m.stanza.inviteCode : "";
+    members = m.membri; online = m.online; chars = new Map(m.personaggi.map((p) => [p.id, p]));
+    m.eventi.forEach(addEvent); renderSide();
+  } else if (m.type === "evento" && m.evento.roomId === roomId) { addEvent(m.evento); }
+  else if (m.type === "personaggio" && m.stanza === roomId) { chars.set(m.personaggio.id, m.personaggio); renderSide(); }
+  else if (m.type === "presenza" && m.stanza === roomId) { online = m.online; renderSide(); }
+  else if (m.type === "scrivendo" && m.stanza === roomId) {
+    const u = members.find((x) => x.userId === m.utente);
+    $("typing").textContent = (u ? u.userName : "Qualcuno") + " sta scrivendo…";
+    clearTimeout(handle.t); handle.t = setTimeout(() => ($("typing").textContent = ""), 2500);
+  } else if (m.type === "errore") { addEvent({ id: 0, kind: "sistema", text: "⚠️ " + m.messaggio }); }
+}
+
+function addEvent(ev) {
+  if (ev.id && seen.has(ev.id)) return;
+  if (ev.id) { seen.add(ev.id); lastId = Math.max(lastId, ev.id); }
+  if (ev.kind === "sistema" && /entra|gioca con|lascia/.test(ev.text)) api(`/api/stanze/${roomId}`).then((s) => { members = s.membri; s.personaggi.forEach((p) => chars.set(p.id, p)); renderSide(); }).catch(() => {});
+  const div = document.createElement("div");
+  div.className = "ev " + ev.kind + (ev.visibleTo ? " privato" : "");
+  if (ev.kind !== "sistema") {
+    const who = document.createElement("span"); who.className = "who";
+    who.textContent = (ev.characterName || ev.userName || "") + (ev.kind === "narrazione" ? " (master)" : "") + ":";
+    div.append(who);
+    if (ev.input) { const i = document.createElement("span"); i.className = "in"; i.textContent = ev.input; div.append(i); }
+  }
+  div.append(document.createTextNode(ev.text));
+  const log = $("log"); const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  log.append(div); if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+function renderSide() {
+  const c = $("chars"); c.textContent = "";
+  for (const p of chars.values()) {
+    const d = document.createElement("div"); d.className = "pg";
+    d.textContent = `${p.name} · ${p.classId} liv. ${p.level} · ${p.currentHp}/${p.maxHp} PF · CA ${p.armorClass}`;
+    const bar = document.createElement("div"); bar.className = "bar";
+    const fill = document.createElement("span"); fill.style.width = Math.round((100 * p.currentHp) / p.maxHp) + "%"; bar.append(fill);
+    d.append(bar); c.append(d);
+  }
+  const mm = $("members"); mm.textContent = "";
+  for (const m of members) {
+    const d = document.createElement("div");
+    d.textContent = `${online.includes(m.userId) ? "🟢" : "⚪"} ${m.userName} · ${m.role}${m.characterName ? " · " + m.characterName : ""}`;
+    mm.append(d);
+  }
+}
+
+let lastTyping = 0;
+$("msg").addEventListener("input", () => {
+  if (Date.now() - lastTyping > 2000 && roomId) { lastTyping = Date.now(); ws.send(JSON.stringify({ type: "scrivendo", stanza: roomId })); }
+});
+$("send").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const testo = $("msg").value.trim(); if (!testo || !roomId) return;
+  ws.send(JSON.stringify({ type: "scrivi", stanza: roomId, testo, clientId: crypto.randomUUID() }));
+  $("msg").value = "";
+});
+
+if (token) start();
+</script>
+</body>
+</html>

@@ -16,7 +16,16 @@ export const HELP = [
 ].join("\n");
 
 /** Esegue un comando per il personaggio indicato e restituisce la risposta da mostrare in chat. */
-export function runCommand(game: GameService, characterId: number, input: string): string {
+export interface CommandContext {
+  /**
+   * Trova il bersaglio di "@Nome". Di default cerca tra tutti i personaggi;
+   * il server di chat lo limita a quelli presenti nella stanza.
+   */
+  findTarget?: (name: string) => { id: number } | undefined;
+}
+
+export function runCommand(game: GameService, characterId: number, input: string, ctx: CommandContext = {}): string {
+  const findTarget = ctx.findTarget ?? ((name: string) => game.repo.findCharacterByName(name));
   const trimmed = input.trim();
   if (!trimmed.startsWith("/")) return "";
   const [cmd = "", ...rest] = trimmed.slice(1).split(/\s+/);
@@ -45,7 +54,7 @@ export function runCommand(game: GameService, characterId: number, input: string
         let args = rest;
         if (at >= 0) {
           const targetName = rest.slice(at).join(" ").slice(1);
-          const victim = game.repo.findCharacterByName(targetName);
+          const victim = findTarget(targetName);
           if (!victim) return `⚠️ Nessun personaggio chiamato ${targetName}`;
           targetId = victim.id;
           args = rest.slice(0, at);

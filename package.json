@@ -2,12 +2,14 @@
   "name": "landdndauto",
   "version": "0.1.0",
   "private": true,
-  "description": "Land: GdR play-by-chat in stile DnD con automazioni. Nucleo regole, dadi e database locale.",
+  "description": "Land: GdR play-by-chat in stile DnD con automazioni. Regole, dadi, database locale e server di chat in tempo reale.",
   "type": "module",
   "engines": {
     "node": ">=22.13"
   },
   "scripts": {
+    "server": "tsx src/server/main.ts",
+    "dev": "tsx watch src/server/main.ts",
     "db:reset": "tsx scripts/reset-db.ts",
     "demo": "tsx scripts/demo.ts",
     "test": "vitest run",
@@ -16,8 +18,13 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
   }
 }
