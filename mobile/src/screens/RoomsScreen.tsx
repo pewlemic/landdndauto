@@ -64,7 +64,10 @@ export function RoomsScreen({ api, classes, onOpenRoom, onNewCharacter, onLogout
       <View style={[ui.row, { justifyContent: "space-between", marginBottom: 16 }]}>
         <View>
           <Text style={ui.title}>Le tue stanze</Text>
-          <Text style={ui.muted}>Ciao {me?.utente.name ?? ""}</Text>
+          <Text style={ui.muted}>
+            Ciao {me?.utente.name ?? ""}
+            {me?.personaggio ? ` · giochi ${me.personaggio.name}` : ""}
+          </Text>
         </View>
         <Button title="Esci" variant="secondary" onPress={onLogout} />
       </View>
@@ -99,16 +102,18 @@ export function RoomsScreen({ api, classes, onOpenRoom, onNewCharacter, onLogout
       </View>
 
       <View style={ui.card}>
-        <View style={[ui.row, { justifyContent: "space-between", marginBottom: 8 }]}>
-          <Text style={[ui.h2, { marginBottom: 0 }]}>I tuoi personaggi</Text>
-          <Button title="+ Nuovo" variant="chip" onPress={onNewCharacter} />
-        </View>
-        {me && me.personaggi.length === 0 ? <Text style={ui.muted}>Nessun personaggio: creane uno per giocare.</Text> : null}
-        {me?.personaggi.map((p) => (
-          <Text key={p.id} style={[ui.text, { paddingVertical: 4 }]}>
-            🧙 {p.name} · {className(p.classId)} liv. {p.level} · PF {p.currentHp}/{p.maxHp}
+        <Text style={ui.h2}>Il tuo personaggio</Text>
+        {me && !me.personaggio ? (
+          <>
+            <Text style={[ui.muted, { marginBottom: 8 }]}>Non hai ancora un personaggio: ti serve per entrare nelle stanze come giocatore.</Text>
+            <Button title="+ Crea il tuo personaggio" onPress={onNewCharacter} />
+          </>
+        ) : null}
+        {me?.personaggio ? (
+          <Text style={ui.text}>
+            🧙 {me.personaggio.name} · {className(me.personaggio.classId)} liv. {me.personaggio.level} · PF {me.personaggio.currentHp}/{me.personaggio.maxHp}
           </Text>
-        ))}
+        ) : null}
       </View>
     </ScrollView>
   );

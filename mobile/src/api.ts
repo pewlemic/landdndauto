@@ -87,9 +87,6 @@ export class Api {
   room(id: number) {
     return this.request<RoomState>("GET", `/api/stanze/${id}`);
   }
-  chooseCharacter(roomId: number, personaggio: number) {
-    return this.request<unknown>("POST", `/api/stanze/${roomId}/personaggio`, { personaggio });
-  }
   /** Registra il token Expo del telefono per le notifiche push "tocca a te". */
   registerPushToken(token: string) {
     return this.request<{ ok: true }>("POST", "/api/notifiche", { token });

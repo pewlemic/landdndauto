@@ -100,12 +100,11 @@ describe("combattimento sul server", () => {
     const bruno = (await http("/api/registrati", { body: { nome: "Bruno", password: "password1" } })).body.token;
     const room = (await http("/api/stanze", { token: master, body: { nome: "Arena" } })).body;
     for (const [t, nome] of [[anna, "Ada"], [bruno, "Bor"]] as const) {
-      await http("/api/stanze/entra", { token: t, body: { codice: room.inviteCode } });
-      const c = await http("/api/personaggi", {
+      await http("/api/personaggi", {
         token: t,
         body: { nome, classe: "guerriero", caratteristiche: { FOR: 14, DES: 12, COS: 14, INT: 10, SAG: 10, CAR: 10 }, classeArmatura: 16, abilita: [] },
       });
-      await http(`/api/stanze/${room.id}/personaggio`, { token: t, body: { personaggio: c.body.id } });
+      await http("/api/stanze/entra", { token: t, body: { codice: room.inviteCode } });
     }
     expect((await http("/api/notifiche", { token: bruno, body: { token: "non valido" } })).status).toBe(400);
     expect((await http("/api/notifiche", { token: bruno, body: { token: "ExponentPushToken[abcdefghijklmnop]" } })).status).toBe(200);

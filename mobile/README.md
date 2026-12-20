@@ -35,8 +35,9 @@ Si può provare anche nel browser del PC: nel Prompt dove gira `npm run mobile` 
 | Schermata | Cosa fa |
 | --- | --- |
 | Accesso | entra o crea un account; l'accesso resta salvato (cifrato) sul telefono |
-| Le tue stanze | stanze in cui sei, entra con un codice d'invito, crea una stanza (diventi master), i tuoi personaggi |
-| Nuovo personaggio | classe, caratteristiche (schiera standard o 🎲 4d6), abilità e incantesimi di 1° livello |
+| Crea il tuo personaggio | al primo accesso: classe, caratteristiche (schiera standard o 🎲 4d6), abilità e incantesimi di 1° livello. Uno solo per account |
+| Il tuo personaggio | a ogni accesso: la scheda del tuo personaggio e "Entra nel gioco" |
+| Le tue stanze | stanze in cui sei, entra con un codice d'invito (il personaggio entra con te), crea una stanza (diventi master) |
 | Stanza › Chat | messaggi in tempo reale, "sta scrivendo...", tiri privati, tasti rapidi (d20, iniziativa, prove, incantesimo, danni, cure, PE e riposo per il master) |
 | Stanza › Scheda | PF e PE con barre, caratteristiche, tiri salvezza, abilità, slot e incantesimi: tocca per tirare. Ultimo tiro in evidenza |
 | Stanza › Turni | combattimento: round, ordine di iniziativa con chi agisce ora, PF, effetti attivi e conto alla rovescia del timer. Il master aggiunge mostri, avvia, passa il turno e imposta il timer; il giocatore di turno ha "Fine turno" |
@@ -72,7 +73,7 @@ src/api.ts            chiamate HTTP al server
 src/useRoom.ts        WebSocket della stanza con riconnessione automatica (anche stato del combattimento e avvisi)
 src/notifications.ts  notifiche "tocca a te": locali con l'app aperta, push con l'app chiusa
 src/storage.ts        accesso salvato (SecureStore sul telefono, localStorage sul web)
-src/screens/          Accesso, Stanze, Stanza, Nuovo personaggio
+src/screens/          Accesso, Il tuo personaggio, Crea personaggio, Stanze, Stanza
 src/components/       Scheda del personaggio, pannello dei turni, pulsanti, barre, finestre dal basso
 ```
 

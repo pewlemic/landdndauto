@@ -1,8 +1,8 @@
-// Creazione di un personaggio di 1° livello, con le regole condivise (schiera standard o 4d6).
+// Creazione del personaggio dell'account (uno solo per account), di 1° livello, con le regole condivise (schiera standard o 4d6).
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { abilityModifier, formatModifier, maxHitPoints, rollAbilityScores, STANDARD_ARRAY } from "../../../src/core/rules.js";
-import { ABILITIES, ABILITY_NAMES, type Ability, type AbilityScores } from "../../../src/core/types.js";
+import { ABILITIES, ABILITY_NAMES, type Ability, type AbilityScores, type Character } from "../../../src/core/types.js";
 import type { RulesResponse } from "../../../src/shared/chat-types.js";
 import type { Api } from "../api";
 import { Button } from "../components/Button";
@@ -12,7 +12,18 @@ import { colors, ui } from "../theme";
 /** Quanti incantesimi sceglie un incantatore al 1° livello (semplificato). */
 const SPELLS_AT_LEVEL_1 = 4;
 
-export function NewCharacterScreen({ api, rules, onDone, onCancel }: { api: Api; rules: RulesResponse; onDone: () => void; onCancel: () => void }) {
+interface Props {
+  api: Api;
+  rules: RulesResponse;
+  onDone: (c: Character) => void;
+  /** Torna indietro senza creare (dalla lista stanze). */
+  onCancel?: () => void;
+  /** Entra senza personaggio: serve a chi fa solo il master. */
+  onSkip?: () => void;
+  onLogout?: () => void;
+}
+
+export function NewCharacterScreen({ api, rules, onDone, onCancel, onSkip, onLogout }: Props) {
   const [name, setName] = useState("");
   const [classId, setClassId] = useState(rules.classi[0]?.id ?? "");
   const cls = rules.classi.find((c) => c.id === classId);
@@ -46,8 +57,8 @@ export function NewCharacterScreen({ api, rules, onDone, onCancel }: { api: Api;
     setBusy(true);
     setError(null);
     try {
-      await api.createCharacter({ nome: name.trim(), classe: classId, caratteristiche: scores, classeArmatura: Number(ac) || 10, abilita: skills, incantesimi: spells });
-      onDone();
+      const c = await api.createCharacter({ nome: name.trim(), classe: classId, caratteristiche: scores, classeArmatura: Number(ac) || 10, abilita: skills, incantesimi: spells });
+      onDone(c);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -58,9 +69,13 @@ export function NewCharacterScreen({ api, rules, onDone, onCancel }: { api: Api;
   return (
     <ScrollView style={ui.screen} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
       <View style={[ui.row, { justifyContent: "space-between", marginBottom: 12 }]}>
-        <Text style={ui.title}>Nuovo personaggio</Text>
-        <Button title="Annulla" variant="secondary" onPress={onCancel} />
+        <Text style={ui.title}>Crea il tuo personaggio</Text>
+        {onCancel ? <Button title="Annulla" variant="secondary" onPress={onCancel} /> : null}
+        {onLogout ? <Button title="Esci" variant="secondary" onPress={onLogout} /> : null}
       </View>
+      <Text style={[ui.muted, { marginBottom: 12 }]}>
+        Ogni account ha un solo personaggio: sarà lui a muoversi e vivere nel mondo di Land. Sceglilo con cura.
+      </Text>
 
       <View style={ui.card}>
         <Text style={ui.label}>Nome</Text>
@@ -136,6 +151,14 @@ export function NewCharacterScreen({ api, rules, onDone, onCancel }: { api: Api;
 
       {error ? <Text style={[ui.error, { marginBottom: 10 }]}>{error}</Text> : null}
       <Button testID="crea-personaggio" title="Crea il personaggio" onPress={save} busy={busy} disabled={!name.trim() || !cls} />
+      {onSkip ? (
+        <Text style={[ui.muted, { marginTop: 18, textAlign: "center" }]}>
+          Fai solo il master?{" "}
+          <Text style={{ color: colors.gold }} onPress={onSkip}>
+            Continua senza personaggio
+          </Text>
+        </Text>
+      ) : null}
     </ScrollView>
   );
 }

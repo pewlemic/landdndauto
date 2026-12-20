@@ -31,6 +31,25 @@
   #msg { flex:1; }
   .col { display:flex; flex-direction:column; min-height:0; }
   #login { max-width:360px; margin:40px auto; display:flex; flex-direction:column; gap:8px; padding:16px; }
+  .tabs { display:flex; gap:6px; }
+  .tabs button { flex:1; background:var(--card); color:var(--fg); border:1px solid var(--line); }
+  .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  #pg { max-width:640px; margin:24px auto; padding:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:12px; }
+  .card h3 { margin:0 0 8px; font-size:15px; }
+  .grid { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; }
+  .grid label { display:flex; flex-direction:column; font-size:13px; color:var(--muted); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chips label { border:1px solid var(--line); border-radius:14px; padding:3px 10px; cursor:pointer; font-size:14px; }
+  .chips label:has(input:checked) { border-color:var(--accent); background:var(--accent); color:#fff; }
+  .chips input { display:none; }
+  .muted { color:var(--muted); font-size:13px; }
+  .err { color:#c33; }
+  .link { background:none; color:var(--accent); padding:0; text-decoration:underline; }
+  .stats { display:grid; grid-template-columns: repeat(6, 1fr); gap:6px; text-align:center; margin:10px 0; }
+  .stats div { border:1px solid var(--line); border-radius:8px; padding:4px; }
+  .stats b { display:block; font-size:18px; }
+  .big { font-size:17px; padding:10px 18px; }
   #status, #typing { color:var(--muted); font-size:13px; }
   .hidden { display:none !important; }
   #combat { border:1px solid var(--line); border-radius:8px; padding:8px; background:var(--card); }
@@ -50,12 +69,54 @@
 </head>
 <body>
 <section id="login">
-  <h1>Land · chat di prova</h1>
-  <p>Dopo <code>npm run db:reset</code> puoi entrare come <b>Master</b> o <b>Giocatore1</b>…<b>Giocatore4</b>, password <code>prova1234</code>.</p>
-  <input id="name" placeholder="Nome" autocomplete="username">
-  <input id="pass" type="password" placeholder="Password" autocomplete="current-password">
-  <button id="do-login">Accedi</button>
-  <span id="login-err" style="color:#c33"></span>
+  <h1>Land</h1>
+  <div class="tabs">
+    <button type="button" id="tab-login" class="on">Accedi</button>
+    <button type="button" id="tab-register">Nuovo account</button>
+  </div>
+  <form id="login-form" style="display:flex; flex-direction:column; gap:8px;">
+    <input id="name" placeholder="Nome dell'account" autocomplete="username" required>
+    <input id="pass" type="password" placeholder="Password" autocomplete="current-password" required>
+    <input id="pass2" type="password" placeholder="Ripeti la password" autocomplete="new-password" class="hidden">
+    <button id="do-login">Accedi</button>
+  </form>
+  <span id="login-err" class="err"></span>
+  <p class="muted">Dopo <code>npm run db:reset</code> esistono già <b>Master</b> e <b>Giocatore1</b>…<b>Giocatore4</b>, password <code>prova1234</code>.
+  Per provare la creazione del personaggio scegli "Nuovo account".</p>
+</section>
+
+<!-- Dopo l'accesso: crea il tuo personaggio (se non c'è) oppure confermalo ed entra nel gioco. -->
+<section id="pg" class="hidden">
+  <div id="pg-create" class="hidden">
+    <h1>Crea il tuo personaggio</h1>
+    <p class="muted">Ogni account ha <b>un solo personaggio</b>: sarà lui a muoversi e vivere nel mondo di Land. Sceglilo con cura.</p>
+    <form id="pg-form">
+      <div class="card">
+        <div class="grid" style="grid-template-columns: 2fr 1fr 1fr;">
+          <label>Nome<input id="pg-name" required maxlength="40" placeholder="es. Thalia"></label>
+          <label>Classe<select id="pg-class"></select></label>
+          <label>Classe armatura<input id="pg-ac" type="number" min="1" max="30" value="12"></label>
+        </div>
+        <p id="pg-class-info" class="muted"></p>
+      </div>
+      <div class="card">
+        <h3>Caratteristiche <button type="button" id="pg-roll" class="link">🎲 tira 4d6</button> <button type="button" id="pg-std" class="link">schiera standard</button></h3>
+        <div class="grid" id="pg-scores"></div>
+        <p id="pg-hp" class="muted"></p>
+      </div>
+      <div class="card"><h3 id="pg-skills-title">Abilità</h3><div class="chips" id="pg-skills"></div></div>
+      <div class="card hidden" id="pg-spells-card"><h3 id="pg-spells-title">Incantesimi</h3><div class="chips" id="pg-spells"></div></div>
+      <button class="big">Crea il personaggio</button>
+      <span id="pg-err" class="err"></span>
+    </form>
+    <p class="muted" style="margin-top:16px">Fai solo il master? <button type="button" class="link" id="pg-skip">Continua senza personaggio</button> (potrai crearlo più avanti).</p>
+  </div>
+  <div id="pg-confirm" class="hidden">
+    <h1>Il tuo personaggio</h1>
+    <div class="card" id="pg-card"></div>
+    <button id="pg-enter" class="big">Entra nel gioco con questo personaggio</button>
+  </div>
+  <p style="margin-top:20px"><button type="button" class="link" id="pg-logout">Esci dall'account</button></p>
 </section>
 
 <section id="game" class="hidden">
@@ -65,6 +126,11 @@
     <span id="invite"></span>
     <span id="status">non connesso</span>
     <button id="notif" type="button" title="Avvisami quando tocca a me">🔔 Notifiche</button>
+    <span id="me-pg" class="muted"></span>
+    <form id="join" style="display:flex; gap:4px;"><input id="join-code" placeholder="Codice d'invito" size="10"><button>Entra</button></form>
+    <form id="create" style="display:flex; gap:4px;"><input id="create-name" placeholder="Nuova stanza (master)" size="16"><button>Crea</button></form>
+    <button type="button" id="logout" class="link">Esci</button>
+    <span id="game-err" class="err"></span>
   </header>
   <main>
     <div class="col">
@@ -103,25 +169,184 @@ async function api(path, body) {
   return data;
 }
 
-$("do-login").addEventListener("click", async () => {
+// ---------- Account: accesso e registrazione ----------
+
+let mode = "accedi";
+function setMode(m) {
+  mode = m;
+  $("tab-login").classList.toggle("on", m === "accedi");
+  $("tab-register").classList.toggle("on", m === "registrati");
+  $("pass2").classList.toggle("hidden", m === "accedi");
+  $("pass").placeholder = m === "accedi" ? "Password" : "Password (almeno 8 caratteri)";
+  $("pass").autocomplete = m === "accedi" ? "current-password" : "new-password";
+  $("do-login").textContent = m === "accedi" ? "Accedi" : "Crea account";
+  $("login-err").textContent = "";
+}
+$("tab-login").addEventListener("click", () => setMode("accedi"));
+$("tab-register").addEventListener("click", () => setMode("registrati"));
+
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("login-err").textContent = "";
+  if (mode === "registrati" && $("pass").value !== $("pass2").value) return void ($("login-err").textContent = "Le due password non sono uguali");
   try {
-    const r = await api("/api/accedi", { nome: $("name").value, password: $("pass").value });
+    const r = await api(mode === "accedi" ? "/api/accedi" : "/api/registrati", { nome: $("name").value, password: $("pass").value });
     token = r.token; localStorage.setItem("land-token", token); start();
   } catch (e) { $("login-err").textContent = e.message; }
 });
 
+function show(id) { for (const s of ["login", "pg", "game"]) $(s).classList.toggle("hidden", s !== id); }
+
+async function logout() {
+  try { await api("/api/esci", {}); } catch {}
+  localStorage.removeItem("land-token"); location.reload();
+}
+$("pg-logout").addEventListener("click", logout);
+$("logout").addEventListener("click", logout);
+
+// ---------- Dopo l'accesso: il tuo personaggio ----------
+
+let info = null, rules = null, myPg = null;
+
 async function start() {
-  let info;
-  try { info = await api("/api/io"); } catch { localStorage.removeItem("land-token"); token = null; return; }
-  me = info.utente;
-  $("login").classList.add("hidden"); $("game").classList.remove("hidden");
+  try { info = await api("/api/io"); } catch { localStorage.removeItem("land-token"); token = null; return show("login"); }
+  me = info.utente; myPg = info.personaggio;
+  show("pg");
+  $("pg-create").classList.toggle("hidden", !!myPg);
+  $("pg-confirm").classList.toggle("hidden", !myPg);
+  if (myPg) renderPgCard(); else await setupCreation();
+}
+
+const ABIL = ["FOR", "DES", "COS", "INT", "SAG", "CAR"];
+const ABIL_NAMES = { FOR: "Forza", DES: "Destrezza", COS: "Costituzione", INT: "Intelligenza", SAG: "Saggezza", CAR: "Carisma" };
+const mod = (v) => Math.floor((v - 10) / 2);
+const fmt = (n) => (n >= 0 ? "+" + n : String(n));
+const className = (id) => rules?.classi.find((c) => c.id === id)?.name ?? id;
+
+function renderPgCard() {
+  const p = myPg, box = $("pg-card"); box.textContent = "";
+  const h = document.createElement("h2"); h.style.margin = "0";
+  h.textContent = p.name; box.append(h);
+  const sub = document.createElement("div"); sub.className = "muted";
+  sub.textContent = `${className(p.classId)} di livello ${p.level} · ${p.xp} PE · ${p.currentHp}/${p.maxHp} PF · CA ${p.armorClass}`;
+  box.append(sub);
+  const st = document.createElement("div"); st.className = "stats";
+  for (const a of ABIL) { const d = document.createElement("div"); d.innerHTML = `<span class="muted">${a}</span><b></b><span class="muted"></span>`; d.children[1].textContent = p.abilities[a]; d.children[2].textContent = fmt(mod(p.abilities[a])); st.append(d); }
+  box.append(st);
+  const more = document.createElement("div"); more.className = "muted";
+  const sk = p.skillProficiencies.map((id) => rules?.abilita.find((s) => s.id === id)?.name ?? id);
+  const sp = p.knownSpells.map((id) => rules?.incantesimi.find((s) => s.id === id)?.name ?? id);
+  more.textContent = `Abilità: ${sk.join(", ") || "nessuna"}${sp.length ? " · Incantesimi: " + sp.join(", ") : ""}`;
+  box.append(more);
+  if (!rules) api("/api/regole").then((r) => { rules = r; renderPgCard(); }).catch(() => {});
+}
+
+let scores = {};
+function assignScores(values, primary) {
+  const sorted = [...values].sort((a, b) => b - a);
+  const order = [primary, ...(primary === "COS" ? [] : ["COS"]), ...ABIL.filter((a) => a !== primary && a !== "COS")];
+  const out = {}; order.forEach((a, i) => (out[a] = sorted[i] ?? 10)); return out;
+}
+function roll4d6() {
+  const r = () => 1 + Math.floor(Math.random() * 6);
+  return Array.from({ length: 6 }, () => { const d = [r(), r(), r(), r()].sort((a, b) => b - a); return d[0] + d[1] + d[2]; });
+}
+const currentClass = () => rules.classi.find((c) => c.id === $("pg-class").value);
+
+async function setupCreation() {
+  if (!rules) rules = await api("/api/regole");
+  const sel = $("pg-class");
+  if (!sel.options.length) {
+    for (const c of rules.classi) { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.append(o); }
+    sel.addEventListener("change", () => { scores = assignScores([15, 14, 13, 12, 10, 8], currentClass().primaryAbility); renderCreation(); });
+    $("pg-roll").addEventListener("click", () => { scores = assignScores(roll4d6(), currentClass().primaryAbility); renderCreation(); });
+    $("pg-std").addEventListener("click", () => { scores = assignScores([15, 14, 13, 12, 10, 8], currentClass().primaryAbility); renderCreation(); });
+    scores = assignScores([15, 14, 13, 12, 10, 8], currentClass().primaryAbility);
+  }
+  renderCreation();
+}
+
+/** Spunte con un massimo: oltre il limite la nuova scelta viene annullata. */
+function limitedChips(box, items, max, onChange) {
+  box.textContent = "";
+  for (const it of items) {
+    const l = document.createElement("label"); l.title = it.title || "";
+    const i = document.createElement("input"); i.type = "checkbox"; i.value = it.id;
+    i.addEventListener("change", () => {
+      if (box.querySelectorAll("input:checked").length > max) i.checked = false;
+      onChange(box.querySelectorAll("input:checked").length);
+    });
+    l.append(i, document.createTextNode(it.label)); box.append(l);
+  }
+  onChange(0);
+}
+
+function renderCreation() {
+  const cls = currentClass();
+  $("pg-class-info").textContent = `Dado vita d${cls.hitDie} · caratteristica principale ${ABIL_NAMES[cls.primaryAbility]} · tiri salvezza ${cls.savingThrows.join(", ")}${cls.spellcastingAbility ? " · lancia incantesimi con " + cls.spellcastingAbility : ""}`;
+  const grid = $("pg-scores"); grid.textContent = "";
+  for (const a of ABIL) {
+    const l = document.createElement("label"); l.textContent = `${ABIL_NAMES[a]} `;
+    const m = document.createElement("span");
+    const i = document.createElement("input"); i.type = "number"; i.min = 3; i.max = 18; i.value = scores[a];
+    const upd = () => { scores[a] = Math.max(3, Math.min(18, Number(i.value) || 10)); m.textContent = " modificatore " + fmt(mod(scores[a])); hp(); };
+    i.addEventListener("input", upd); l.append(i, m); grid.append(l); m.textContent = " modificatore " + fmt(mod(scores[a]));
+  }
+  const hp = () => { $("pg-hp").textContent = `Punti ferita al 1° livello: ${Math.max(1, cls.hitDie + mod(scores.COS))}`; };
+  hp();
+  const skills = cls.skillChoices.map((id) => ({ id, label: rules.abilita.find((s) => s.id === id)?.name ?? id }));
+  limitedChips($("pg-skills"), skills, cls.skillCount, (n) => ($("pg-skills-title").textContent = `Abilità (${n}/${cls.skillCount})`));
+  const maxLevel = cls.casterType === "completo" ? 1 : 0;
+  const spells = cls.casterType === "nessuno" ? [] : rules.incantesimi
+    .filter((s) => s.classes.includes(cls.id) && s.level <= maxLevel)
+    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+    .map((s) => ({ id: s.id, label: `${s.name} (${s.level === 0 ? "trucchetto" : s.level + "° liv."})`, title: s.description }));
+  $("pg-spells-card").classList.toggle("hidden", spells.length === 0);
+  limitedChips($("pg-spells"), spells, 4, (n) => ($("pg-spells-title").textContent = `Incantesimi (${n}/4)`));
+}
+
+$("pg-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("pg-err").textContent = "";
+  const checked = (id) => [...$(id).querySelectorAll("input:checked")].map((i) => i.value);
+  try {
+    myPg = await api("/api/personaggi", {
+      nome: $("pg-name").value.trim(), classe: $("pg-class").value, caratteristiche: scores,
+      classeArmatura: Number($("pg-ac").value) || 10, abilita: checked("pg-skills"), incantesimi: checked("pg-spells"),
+    });
+    $("pg-create").classList.add("hidden"); $("pg-confirm").classList.remove("hidden"); renderPgCard();
+  } catch (err) { $("pg-err").textContent = err.message; }
+});
+$("pg-skip").addEventListener("click", () => enterGame());
+$("pg-enter").addEventListener("click", () => enterGame());
+
+// ---------- Nel gioco ----------
+
+let wired = false;
+async function enterGame(selectRoom) {
+  info = await api("/api/io");
+  show("game");
+  $("me-pg").textContent = myPg ? `🧙 ${myPg.name}` : "senza personaggio (solo master)";
   const sel = $("rooms"); sel.textContent = "";
   for (const r of info.stanze) {
     const o = document.createElement("option"); o.value = r.id; o.textContent = `${r.name} (${r.role})`; sel.append(o);
   }
-  sel.addEventListener("change", () => openRoom(Number(sel.value)));
-  connect();
+  if (!info.stanze.length) { const o = document.createElement("option"); o.textContent = "nessuna stanza: entra con un codice"; o.value = ""; sel.append(o); }
+  if (selectRoom) sel.value = String(selectRoom);
+  if (!wired) {
+    wired = true;
+    sel.addEventListener("change", () => sel.value && openRoom(Number(sel.value)));
+    connect();
+  } else if (sel.value) openRoom(Number(sel.value));
 }
+
+async function roomAction(path, body) {
+  $("game-err").textContent = "";
+  try { const r = await api(path, body); await enterGame(r.id); }
+  catch (e) { $("game-err").textContent = e.message; }
+}
+$("join").addEventListener("submit", (e) => { e.preventDefault(); const c = $("join-code").value.trim(); if (c) roomAction("/api/stanze/entra", { codice: c }).then(() => ($("join-code").value = "")); });
+$("create").addEventListener("submit", (e) => { e.preventDefault(); const n = $("create-name").value.trim(); if (n) roomAction("/api/stanze", { nome: n }).then(() => ($("create-name").value = "")); });
 
 function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";

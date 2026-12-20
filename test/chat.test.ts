@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { seededRng } from "../src/core/dice.js";
-import { openDatabase, seedRules } from "../src/db/database.js";
+import { DatabaseSync } from "node:sqlite";
+import { migrate, openDatabase, seedRules } from "../src/db/database.js";
+import { MIGRATIONS } from "../src/db/schema.js";
 import { Repository } from "../src/db/repository.js";
 import { GameService } from "../src/game/service.js";
 import { SAMPLE_CHARACTERS } from "../src/data/sample-characters.js";
@@ -32,10 +34,8 @@ beforeEach(() => {
   code = room.inviteCode;
   [p1, p2] = [0, 1].map((i) => {
     const u = rooms.register(`Giocatore${i + 1}`, "password1").user;
-    const c = game.createCharacter(SAMPLE_CHARACTERS[i]!);
-    rooms.setCharacterOwner(c.id, u.id);
+    chat.createCharacter(u, SAMPLE_CHARACTERS[i]!);
     chat.joinByCode(u, code);
-    chat.chooseCharacter(u, roomId, c.id);
     return u;
   }) as [User, User];
 });
@@ -74,7 +74,7 @@ describe("stanze", () => {
         ["Giocatore2", "giocatore", "Elandor"],
       ]),
     );
-    expect(emitted.map((e) => e.text)).toContain("Giocatore1 gioca con Brunilde");
+    expect(emitted.map((e) => e.text)).toContain("Giocatore1 entra nella stanza con Brunilde");
   });
 
   it("il codice d'invito non distingue maiuscole e rientrare non duplica il membro", () => {
@@ -82,16 +82,62 @@ describe("stanze", () => {
     expect(rooms.members(roomId)).toHaveLength(3);
   });
 
-  it("non si può giocare con il personaggio di un altro né metterlo in due stanze", () => {
-    expect(() => chat.chooseCharacter(p1, roomId, charId("Elandor"))).toThrow(/non è tuo/);
+  it("un solo personaggio per account, in una sola stanza alla volta", () => {
+    expect(() => chat.createCharacter(p1, SAMPLE_CHARACTERS[3]!)).toThrow(/già un personaggio/);
+    expect(chat.characterOf(p1)?.name).toBe("Brunilde");
+    expect(() => rooms.setCharacterOwner(charId("Elandor"), p1.id)).toThrow(/già un personaggio/);
+
     const other = chat.createRoom(master, "Altra stanza");
+    expect(() => chat.joinByCode(p1, other.inviteCode)).toThrow(/già nella stanza "Taverna"/);
+    expect(rooms.member(other.id, p1.id)).toBeUndefined();
+    chat.leave(p1, roomId);
     chat.joinByCode(p1, other.inviteCode);
-    expect(() => chat.chooseCharacter(p1, other.id, charId("Brunilde"))).toThrow(/altra stanza/);
+    expect(rooms.member(other.id, p1.id)?.characterName).toBe("Brunilde");
+  });
+
+  it("senza personaggio non si entra come giocatore, il master invece non ne ha bisogno", () => {
+    const nuovo = rooms.register("Nuovo", "password1").user;
+    expect(chat.characterOf(nuovo)).toBeNull();
+    expect(() => chat.joinByCode(nuovo, code)).toThrow(/Crea prima il tuo personaggio/);
+    const room = chat.createRoom(nuovo, "Mia stanza");
+    expect(rooms.member(room.id, nuovo.id)).toMatchObject({ role: "master", characterId: null });
+    chat.createCharacter(nuovo, SAMPLE_CHARACTERS[3]!);
+    chat.joinByCode(nuovo, code);
+    expect(rooms.member(roomId, nuovo.id)?.characterName).toBe("Vex");
   });
 
   it("chi non è membro non può scrivere", () => {
     const stranger = rooms.register("Estraneo", "password1").user;
     expect(() => chat.send(stranger, roomId, "ciao")).toThrow(ForbiddenError);
+  });
+});
+
+describe("migrazione a un personaggio per account", () => {
+  it("su un database vecchio tiene il primo personaggio di ogni utente e libera gli altri", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON;");
+    for (let v = 0; v < 3; v++) db.exec(MIGRATIONS[v]!);
+    db.exec("PRAGMA user_version = 3");
+    seedRules(db);
+    const g = new GameService(new Repository(db), seededRng(1));
+    const r = new RoomRepository(db);
+    const c = new ChatService(r, g);
+    const m = r.register("Master", "password1").user;
+    const u = r.register("Anna", "password1").user;
+    const room = c.createRoom(m, "Vecchia");
+    const [a, b] = [SAMPLE_CHARACTERS[0]!, SAMPLE_CHARACTERS[1]!].map((s) => g.createCharacter(s));
+    db.prepare("UPDATE characters SET owner_user_id = ?").run(u.id); // due personaggi allo stesso utente
+    r.addPlayer(room.id, u.id);
+    db.prepare("UPDATE room_members SET character_id = ? WHERE user_id = ?").run(b!.id, u.id); // giocava il secondo
+
+    migrate(db);
+    expect(r.characterOf(u.id)).toBe(a!.id);
+    expect(r.characterOwner(b!.id)).toBeNull();
+    expect(r.member(room.id, u.id)?.characterId).toBeNull();
+    // Rientrando con il codice si siede con il suo unico personaggio.
+    c.joinByCode(u, room.inviteCode);
+    expect(r.member(room.id, u.id)?.characterName).toBe("Brunilde");
+    db.close();
   });
 });
 

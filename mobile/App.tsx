@@ -1,13 +1,15 @@
-// App mobile di Land: accesso, stanze, chat di gioco in tempo reale e scheda del personaggio.
+// App mobile di Land. Percorso: account (accesso o registrazione) → il tuo personaggio
+// (lo crei se non c'è, altrimenti lo confermi) → stanze → chat di gioco in tempo reale.
 import Constants from "expo-constants";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import type { RulesResponse } from "../src/shared/chat-types.js";
+import type { MeResponse, RulesResponse } from "../src/shared/chat-types.js";
 import { Api } from "./src/api";
 import { defaultServerUrl } from "./src/logic";
 import { setupNotifications } from "./src/notifications";
+import { CharacterScreen } from "./src/screens/CharacterScreen";
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { NewCharacterScreen } from "./src/screens/NewCharacterScreen";
 import { RoomScreen } from "./src/screens/RoomScreen";
@@ -15,7 +17,11 @@ import { RoomsScreen } from "./src/screens/RoomsScreen";
 import { type SavedSession, loadServerUrl, loadSession, saveSession } from "./src/storage";
 import { colors, ui } from "./src/theme";
 
-type Screen = { name: "stanze" } | { name: "stanza"; id: number } | { name: "nuovo-personaggio"; back: Screen };
+type Screen =
+  | { name: "personaggio" } // conferma (o creazione) del personaggio prima di entrare
+  | { name: "stanze" }
+  | { name: "stanza"; id: number }
+  | { name: "nuovo-personaggio" };
 
 /** Indirizzo proposto: sul web lo stesso host della pagina, con Expo Go il PC che serve l'app. */
 function guessServer(): string {
@@ -27,8 +33,9 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<SavedSession | null>(null);
   const [server, setServer] = useState(guessServer());
-  const [screen, setScreen] = useState<Screen>({ name: "stanze" });
+  const [screen, setScreen] = useState<Screen>({ name: "personaggio" });
   const [rules, setRules] = useState<RulesResponse | null>(null);
+  const [me, setMe] = useState<MeResponse | null>(null);
 
   useEffect(() => {
     setupNotifications();
@@ -46,19 +53,35 @@ export default function App() {
     if (api && !rules) api.rules().then(setRules).catch(() => {});
   }, [api, rules]);
 
+  // Chi sono e qual è il mio personaggio (uno solo per account).
+  const logoutRef = useCallback(() => {
+    saveSession(null);
+    setSession(null);
+    setRules(null);
+    setMe(null);
+  }, []);
+  useEffect(() => {
+    if (!api || me) return;
+    api
+      .me()
+      .then(setMe)
+      .catch((e: { status?: number }) => {
+        if (e.status === 401) logoutRef(); // token scaduto o database ricreato
+      });
+  }, [api, me, logoutRef]);
+
   const login = useCallback((s: SavedSession) => {
     saveSession(s);
     setServer(s.serverUrl);
     setSession(s);
-    setScreen({ name: "stanze" });
+    setMe(null);
+    setScreen({ name: "personaggio" });
   }, []);
 
   const logout = useCallback(() => {
     api?.logout().catch(() => {});
-    saveSession(null);
-    setSession(null);
-    setRules(null);
-  }, [api]);
+    logoutRef();
+  }, [api, logoutRef]);
 
   const toRooms = useCallback(() => setScreen({ name: "stanze" }), []);
 
@@ -67,7 +90,7 @@ export default function App() {
     content = <ActivityIndicator style={{ flex: 1 }} color={colors.gold} />;
   } else if (!session || !api) {
     content = <LoginScreen initialServer={server} onLogin={login} />;
-  } else if (!rules) {
+  } else if (!rules || !me) {
     content = (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
         <ActivityIndicator color={colors.gold} />
@@ -77,6 +100,19 @@ export default function App() {
         </Text>
       </View>
     );
+  } else if (screen.name === "personaggio" && !me.personaggio) {
+    // Primo accesso: si crea il personaggio dell'account prima di entrare.
+    content = (
+      <NewCharacterScreen
+        api={api}
+        rules={rules}
+        onDone={(c) => setMe({ ...me, personaggio: c })}
+        onSkip={toRooms}
+        onLogout={logout}
+      />
+    );
+  } else if (screen.name === "personaggio" && me.personaggio) {
+    content = <CharacterScreen character={me.personaggio} rules={rules} userName={me.utente.name} onEnter={toRooms} onLogout={logout} />;
   } else if (screen.name === "stanza") {
     content = (
       <RoomScreen
@@ -89,19 +125,27 @@ export default function App() {
         skills={rules.abilita}
         spells={rules.incantesimi}
         onBack={toRooms}
-        onNewCharacter={() => setScreen({ name: "nuovo-personaggio", back: screen })}
       />
     );
   } else if (screen.name === "nuovo-personaggio") {
-    const back = screen.back;
-    content = <NewCharacterScreen api={api} rules={rules} onDone={() => setScreen(back)} onCancel={() => setScreen(back)} />;
+    content = (
+      <NewCharacterScreen
+        api={api}
+        rules={rules}
+        onDone={(c) => {
+          setMe({ ...me, personaggio: c });
+          setScreen({ name: "personaggio" });
+        }}
+        onCancel={toRooms}
+      />
+    );
   } else {
     content = (
       <RoomsScreen
         api={api}
         classes={rules.classi}
         onOpenRoom={(id) => setScreen({ name: "stanza", id })}
-        onNewCharacter={() => setScreen({ name: "nuovo-personaggio", back: { name: "stanze" } })}
+        onNewCharacter={() => setScreen({ name: "nuovo-personaggio" })}
         onLogout={logout}
       />
     );

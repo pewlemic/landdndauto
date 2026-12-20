@@ -15,7 +15,7 @@ npm install
 npm run db:reset   # crea data/land.db con regole, 4 personaggi e una stanza di prova
 npm run server     # avvia il server di chat su http://localhost:3000
 npm run demo       # simula una piccola sessione di gioco in chat (senza server)
-npm test           # 129 test automatici
+npm test           # 131 test automatici
 npm run mobile:install && npm run mobile   # app per telefono con Expo Go (vedi sotto)
 npm run typecheck  # controllo dei tipi TypeScript
 ```
@@ -32,10 +32,21 @@ Aprendo http://localhost:3000 c'è una **chat di prova nel browser**: dopo `npm 
 `Master` oppure `Giocatore1`…`Giocatore4`, password `prova1234`, tutti già nella stanza "Taverna del Drago".
 Apri due finestre (una da master, una da giocatore) per vedere i messaggi arrivare in tempo reale.
 
+**Un personaggio per account.** Ogni giocatore vive un solo personaggio, sempre lo stesso. Il percorso è:
+
+1. **Account**: "Nuovo account" (nome e password due volte) oppure "Accedi".
+2. **Il tuo personaggio**: al primo accesso lo crei (classe, caratteristiche, abilità, incantesimi);
+   dalle volte successive vedi la sua scheda e premi "Entra nel gioco".
+3. **Stanze**: entri con il codice d'invito e il personaggio entra con te, senza doverlo scegliere.
+
+Chi fa solo il master può proseguire senza personaggio (il master non ne ha bisogno). Per provare tutto il
+percorso registra un account nuovo; quelli di prova `Giocatore1`…`Giocatore4` hanno già il loro personaggio.
+
 **Come funziona**
 
 - Ogni stanza ha un **master** (chi la crea) e dei **giocatori**, che entrano con un codice d'invito
-  e scelgono quale dei loro personaggi giocare. Un personaggio sta in una sola stanza alla volta.
+  portando il proprio personaggio (uno per account). Un personaggio sta in una sola stanza alla volta:
+  per entrare in un'altra bisogna prima lasciare quella in cui si gioca.
 - Tutto ciò che succede è un **evento** salvato in `room_events` con un id crescente: messaggi, narrazione
   del master, comandi con il loro risultato, ingressi e uscite. Riconnettendosi, il client chiede solo
   gli eventi dopo l'ultimo che ha visto.
@@ -64,14 +75,13 @@ Apri due finestre (una da master, una da giocatore) per vedere i messaggi arriva
 | --- | --- |
 | `POST /api/registrati`, `POST /api/accedi` | `{nome, password}` → `{user, token}` |
 | `POST /api/esci` | invalida il token |
-| `GET /api/io` | utente, sue stanze e suoi personaggi |
+| `GET /api/io` | utente, sue stanze e il suo personaggio (`personaggio`, `null` se va ancora creato) |
 | `GET /api/regole` | classi, abilità e incantesimi (per creare il personaggio) |
-| `POST /api/personaggi` | `{nome, classe, caratteristiche, classeArmatura, abilita, incantesimi}` |
+| `POST /api/personaggi` | `{nome, classe, caratteristiche, classeArmatura, abilita, incantesimi}`: crea il personaggio dell'account (403 se c'è già) |
 | `POST /api/stanze` | `{nome}`: crea una stanza, chi la crea è master |
-| `POST /api/stanze/entra` | `{codice}`: entra con il codice d'invito |
+| `POST /api/stanze/entra` | `{codice}`: entra con il codice d'invito, insieme al proprio personaggio (403 se non c'è o gioca altrove) |
 | `GET /api/stanze/:id` | membri, personaggi, ultimi eventi, utenti online |
 | `GET /api/stanze/:id/eventi?dopo=N` | eventi visibili all'utente dopo l'id N |
-| `POST /api/stanze/:id/personaggio` | `{personaggio}`: con quale personaggio giocare |
 | `POST /api/stanze/:id/scrivi` | `{testo, clientId?}`: come il WebSocket, utile per bot e test |
 | `POST /api/stanze/:id/lascia` | esce dalla stanza |
 | `POST /api/notifiche` | `{token}`: token Expo del telefono per le notifiche push |

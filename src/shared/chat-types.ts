@@ -134,7 +134,8 @@ export interface MyRoom {
 export interface MeResponse {
   utente: User;
   stanze: MyRoom[];
-  personaggi: Character[];
+  /** Il personaggio dell'account (uno solo), o null se va ancora creato. */
+  personaggio: Character | null;
 }
 
 export interface RulesResponse {

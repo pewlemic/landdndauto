@@ -23,10 +23,8 @@ const { user: master } = rooms.register("Master", DEMO_PASSWORD);
 const room = chat.createRoom(master, "Taverna del Drago");
 SAMPLE_CHARACTERS.forEach((sample, i) => {
   const { user } = rooms.register(`Giocatore${i + 1}`, DEMO_PASSWORD);
-  const c = game.createCharacter({ ...sample, playerName: user.name });
-  rooms.setCharacterOwner(c.id, user.id);
-  chat.joinByCode(user, room.inviteCode);
-  chat.chooseCharacter(user, room.id, c.id);
+  chat.createCharacter(user, sample); // un solo personaggio per account
+  chat.joinByCode(user, room.inviteCode); // entra nella stanza con il suo personaggio
 });
 
 const count = (t: string) => (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n;
@@ -34,5 +32,6 @@ console.log(`Database creato in ${path}`);
 console.log(`  abilità: ${count("skills")}, classi: ${count("classes")}, incantesimi: ${count("spells")}, personaggi: ${count("characters")}`);
 console.log(`  stanza di prova "${room.name}", codice d'invito ${room.inviteCode}`);
 console.log(`  utenti: Master, Giocatore1..Giocatore${SAMPLE_CHARACTERS.length} (password: ${DEMO_PASSWORD})`);
+console.log("  per provare la creazione del personaggio registra un account nuovo dalla pagina o dall'app");
 for (const m of rooms.members(room.id)) console.log(`    ${m.userName.padEnd(11)} ${m.role}${m.characterName ? " - " + m.characterName : ""}`);
 db.close();
