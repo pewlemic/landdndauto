@@ -1,0 +1,23 @@
+{
+  "name": "landdndauto",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Land: GdR play-by-chat in stile DnD con automazioni. Nucleo regole, dadi e database locale.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "db:reset": "tsx scripts/reset-db.ts",
+    "demo": "tsx scripts/demo.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
