@@ -22,7 +22,7 @@ beforeEach(() => {
 
 describe("database", () => {
   it("applica le migrazioni e carica i dati di regole", () => {
-    expect((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(5);
+    expect((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(6);
     expect(repo.listSkills()).toHaveLength(18);
     expect(repo.listClasses().map((c) => c.id)).toContain("paladino");
     expect(repo.listSpells({ classId: "mago", maxLevel: 1 }).map((s) => s.id)).toEqual(

@@ -220,4 +220,31 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE characters ADD COLUMN shield        INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE characters ADD COLUMN expertise     TEXT NOT NULL DEFAULT '[]';     -- JSON: id delle abilità
   `,
+  /* 6: livelli di account, permessi singoli, sospensioni e registro delle azioni dello staff */ `
+  ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'giocatore'
+    CHECK (role IN ('giocatore','master','moderatore','admin'));
+  ALTER TABLE users ADD COLUMN suspended_until  TEXT;   -- ISO 8601; '9999-12-31' = a tempo indeterminato
+  ALTER TABLE users ADD COLUMN suspended_reason TEXT;
+  -- Chi aveva già aperto una stanza continua a poterlo fare.
+  UPDATE users SET role = 'master' WHERE id IN (SELECT created_by FROM rooms);
+
+  -- Eccezioni al livello: granted = 1 concede il permesso, 0 lo toglie.
+  CREATE TABLE user_permissions (
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    permission TEXT NOT NULL,
+    granted    INTEGER NOT NULL CHECK (granted IN (0,1)),
+    PRIMARY KEY (user_id, permission)
+  );
+
+  -- Chi ha cambiato livello, permessi o sospensione di chi, e quando (servirà al pannello admin).
+  CREATE TABLE account_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_id   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    target_id  INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    action     TEXT NOT NULL,     -- 'ruolo', 'permesso', 'sospensione', 'riattivazione'
+    detail     TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX account_log_target ON account_log(target_id, id);
+  `,
 ];

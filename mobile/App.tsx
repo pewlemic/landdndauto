@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import type { MeResponse, RulesResponse } from "../src/shared/chat-types.js";
+import { hasPermission } from "../src/shared/permissions.js";
 import { Api } from "./src/api";
 import { defaultServerUrl } from "./src/logic";
 import { setupNotifications } from "./src/notifications";
@@ -107,7 +108,7 @@ export default function App() {
         api={api}
         rules={rules}
         onDone={(c) => setMe({ ...me, personaggio: c })}
-        onSkip={toRooms}
+        onSkip={hasPermission(me.utente, "stanze.crea") ? toRooms : undefined}
         onLogout={logout}
       />
     );

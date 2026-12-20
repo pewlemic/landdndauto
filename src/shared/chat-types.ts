@@ -2,19 +2,48 @@
 // Solo tipi, nessuna dipendenza da database o rete: li importano sia il server sia l'app mobile.
 import type { Armor } from "../core/equipment.js";
 import type { Background, Character, CharacterClass, Skill, Spell } from "../core/types.js";
+import type { AccountRole, Permission } from "./permissions.js";
 
+export type { AccountRole, Permission };
+
+/** Ruolo dentro una stanza (diverso dal livello dell'account). */
 export type Role = "master" | "giocatore";
 export type EventKind = "messaggio" | "narrazione" | "comando" | "sistema";
 
 export interface User {
   id: number;
   name: string;
+  /** Livello dell'account: giocatore, master, moderatore, admin. */
+  role: AccountRole;
+  /** Permessi effettivi (livello più eccezioni): l'app li usa per mostrare o nascondere le funzioni. */
+  permissions: Permission[];
+}
+
+/** Account come lo vede lo staff (GET /api/admin/utenti). */
+export interface AccountSummary extends User {
+  /** Eccezioni al livello: true = concesso in più, false = tolto. */
+  overrides: Partial<Record<Permission, boolean>>;
+  /** null = attivo. until null = a tempo indeterminato. */
+  suspended: { until: string | null; reason: string | null } | null;
+  createdAt: string;
+}
+
+export interface AccountLogEntry {
+  id: number;
+  actorName: string | null;
+  targetId: number | null;
+  targetName: string | null;
+  action: string;
+  detail: string;
+  createdAt: string;
 }
 
 export interface Member {
   userId: number;
   userName: string;
   role: Role;
+  /** Livello dell'account (per il distintivo Master/Moderatore/Admin accanto al nome). */
+  accountRole: AccountRole;
   characterId: number | null;
   characterName: string | null;
 }
@@ -86,6 +115,8 @@ export interface CombatState {
 /** Messaggi che il server manda sul WebSocket. */
 export type ServerMessage =
   | { type: "benvenuto"; utente: User }
+  /** Il livello o i permessi dell'account sono cambiati. */
+  | { type: "account"; utente: User }
   | {
       type: "stanza";
       stanza: { id: number; name: string; inviteCode: string | null; ruolo: string };

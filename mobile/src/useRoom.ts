@@ -172,10 +172,12 @@ export function useRoom(api: Api, token: string, roomId: number) {
         // messaggio illeggibile: lo ignoriamo
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       if (wsRef.current !== ws) return;
       patch(() => ({ connection: "offline" }));
       if (closedRef.current) return;
+      // 4003 = account sospeso dallo staff: inutile riprovare.
+      if (e.code === 4003) return patch(() => ({ error: "Il tuo account è stato sospeso" }));
       // Riprova con attese crescenti: 1 s, 2 s, 4 s... fino a 15 s.
       const wait = Math.min(15000, 1000 * 2 ** retryRef.current++);
       setTimeout(connect, wait);

@@ -29,6 +29,7 @@ beforeEach(() => {
   chat.subscribe((e) => emitted.push(e));
 
   master = rooms.register("Master", "password1").user;
+  chat.accounts.setRole(null, master.id, "master");
   const room = chat.createRoom(master, "Taverna");
   roomId = room.id;
   code = room.inviteCode;
@@ -99,6 +100,8 @@ describe("stanze", () => {
     const nuovo = rooms.register("Nuovo", "password1").user;
     expect(chat.characterOf(nuovo)).toBeNull();
     expect(() => chat.joinByCode(nuovo, code)).toThrow(/Crea prima il tuo personaggio/);
+    expect(() => chat.createRoom(nuovo, "Mia stanza")).toThrow(/non può farlo/); // un giocatore non apre stanze
+    chat.accounts.setRole(null, nuovo.id, "master");
     const room = chat.createRoom(nuovo, "Mia stanza");
     expect(rooms.member(room.id, nuovo.id)).toMatchObject({ role: "master", characterId: null });
     chat.createCharacter(nuovo, SAMPLE_CHARACTERS[3]!);
@@ -125,18 +128,24 @@ describe("migrazione a un personaggio per account", () => {
       ({ id: Number(db.prepare(`INSERT INTO characters (name, player_name, class_id, str, dex, con, int, wis, cha, max_hp, current_hp, armor_class)
                                 VALUES (?, 'x', 'guerriero', 10, 10, 10, 10, 10, 10, 10, 10, 10)`).run(name).lastInsertRowid) });
     const r = new RoomRepository(db);
-    const m = r.register("Master", "password1").user;
-    const u = r.register("Anna", "password1").user;
+    const oldUser = (name: string) =>
+      ({ id: Number(db.prepare("INSERT INTO users (name, password_hash) VALUES (?, 'x:y')").run(name).lastInsertRowid) });
+    const m = oldUser("Master");
+    const oldAnna = oldUser("Anna");
     const code = "VECCHIA1";
     const room = { id: Number(db.prepare("INSERT INTO rooms (name, invite_code, created_by) VALUES ('Vecchia', ?, ?)").run(code, m.id).lastInsertRowid) };
     db.prepare("INSERT INTO room_members (room_id, user_id, role) VALUES (?, ?, 'master')").run(room.id, m.id);
     const [a, b] = [oldChar("Brunilde"), oldChar("Elandor")];
-    db.prepare("UPDATE characters SET owner_user_id = ?").run(u.id); // due personaggi allo stesso utente
-    r.addPlayer(room.id, u.id);
-    db.prepare("UPDATE room_members SET character_id = ? WHERE user_id = ?").run(b!.id, u.id); // giocava il secondo
+    db.prepare("UPDATE characters SET owner_user_id = ?").run(oldAnna.id); // due personaggi allo stesso utente
+    db.prepare("INSERT INTO room_members (room_id, user_id, role) VALUES (?, ?, 'giocatore')").run(room.id, oldAnna.id);
+    db.prepare("UPDATE room_members SET character_id = ? WHERE user_id = ?").run(b!.id, oldAnna.id); // giocava il secondo
 
     migrate(db);
     seedRules(db);
+    const u = r.getUser(oldAnna.id);
+    // Chi aveva aperto una stanza diventa master (e continua a poterne aprire), gli altri giocatori.
+    expect(r.getUser(m.id).role).toBe("master");
+    expect(u.role).toBe("giocatore");
     expect(r.characterOf(u.id)).toBe(a!.id);
     expect(r.characterOwner(b!.id)).toBeNull();
     expect(r.member(room.id, u.id)?.characterId).toBeNull();

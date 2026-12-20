@@ -15,6 +15,8 @@ import { ChatService } from "./chat.js";
 import { ClientMessage, type ServerMessage } from "./protocol.js";
 import { type PushSender, PushTokens, expoPushSender, isExpoPushToken } from "./push.js";
 import { AuthError, ForbiddenError, type RoomEvent, RoomRepository, type User, canSee } from "./rooms.js";
+import { ACCOUNT_ROLES, PERMISSIONS, ROLE_LABELS, ROLE_PERMISSIONS, permissionsOfRole } from "../shared/permissions.js";
+import type { AccountSummary } from "../shared/chat-types.js";
 
 export interface AppOptions {
   /** Intervallo del controllo "connessione viva" in ms (default 30 s). */
@@ -52,6 +54,17 @@ class HttpError extends Error {
 const Credentials = z.object({ nome: z.string().min(1).max(32), password: z.string().min(1).max(200) });
 const NewRoom = z.object({ nome: z.string().min(1).max(60) });
 const JoinRoom = z.object({ codice: z.string().min(4).max(12) });
+const RoleBody = z.object({ ruolo: z.enum(ACCOUNT_ROLES) });
+const PermissionBody = z.object({
+  permesso: z.enum(Object.keys(PERMISSIONS) as [keyof typeof PERMISSIONS, ...(keyof typeof PERMISSIONS)[]]),
+  /** true = concesso, false = tolto, null = come da livello. */
+  concesso: z.boolean().nullable(),
+});
+const SuspendBody = z.object({
+  /** Giorni di sospensione; null = a tempo indeterminato. */
+  giorni: z.number().int().min(1).max(3650).nullable().default(null),
+  motivo: z.string().max(200).nullable().default(null),
+});
 const PushTokenBody = z.object({ token: z.string().min(10).max(200) });
 const score = z.number().int().min(1).max(30);
 const bonus = z.number().int().min(0).max(2);
@@ -72,8 +85,9 @@ const NewCharacterBody = z.object({
 });
 
 export function createApp(game: GameService, opts: AppOptions = {}): App {
-  const rooms = new RoomRepository(game.repo.db);
+  const rooms = new RoomRepository(game.repo.db, opts.now);
   const chat = new ChatService(rooms, game, { now: opts.now });
+  const accounts = chat.accounts;
   const pushTokens = new PushTokens(game.repo.db);
   const push = opts.push === undefined ? (process.env.PUSH === "off" ? null : expoPushSender) : opts.push;
   const hub = new Hub(chat, opts.messagesPerSecond ?? 5, pushTokens, push);
@@ -120,6 +134,14 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
       });
     }
 
+    // Livelli e permessi: la pagina e l'app li mostrano (cosa sblocca ogni livello).
+    if (method === "GET" && path === "/api/permessi") {
+      return json(res, 200, {
+        livelli: ACCOUNT_ROLES.map((id) => ({ id, nome: ROLE_LABELS[id], aggiunge: ROLE_PERMISSIONS[id], tutti: permissionsOfRole(id) })),
+        permessi: PERMISSIONS,
+      });
+    }
+
     const user = authenticate(req);
 
     if (method === "POST" && path === "/api/esci") {
@@ -162,6 +184,36 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
         spells: b.incantesimi,
       });
       return json(res, 201, c);
+    }
+
+    // --- gestione account (staff) ---
+    if (method === "GET" && path === "/api/admin/utenti") return json(res, 200, accounts.list(user.id));
+    if (method === "GET" && path === "/api/admin/registro") return json(res, 200, accounts.log(user.id));
+    const a = /^\/api\/admin\/utenti\/(\d+)(\/[a-z]+)?$/.exec(path);
+    if (a) {
+      const targetId = Number(a[1]);
+      const sub = a[2] ?? "";
+      if (method === "GET" && sub === "") {
+        accounts.require(user.id, "utenti.vedi");
+        return json(res, 200, { ...accounts.summary(targetId), registro: accounts.log(user.id, targetId) });
+      }
+      let changed: AccountSummary | undefined;
+      if (method === "POST" && sub === "/ruolo") {
+        changed = accounts.setRole(user.id, targetId, RoleBody.parse(await readJson(req)).ruolo);
+      } else if (method === "POST" && sub === "/permessi") {
+        const b = PermissionBody.parse(await readJson(req));
+        changed = accounts.setPermission(user.id, targetId, b.permesso, b.concesso);
+      } else if (method === "POST" && sub === "/sospendi") {
+        const b = SuspendBody.parse(await readJson(req));
+        changed = accounts.suspend(user.id, targetId, { days: b.giorni, reason: b.motivo });
+        hub.disconnectUser(targetId, "Il tuo account è stato sospeso");
+      } else if (method === "POST" && sub === "/riattiva") {
+        changed = accounts.reactivate(user.id, targetId);
+      }
+      if (changed) {
+        hub.refreshUser(targetId);
+        return json(res, 200, changed);
+      }
     }
 
     // --- stanze ---
@@ -312,6 +364,26 @@ class Hub {
     });
     ws.on("error", () => ws.terminate());
     this.send(conn, { type: "benvenuto", utente: user });
+  }
+
+  /** Livello o permessi cambiati: aggiorna le connessioni aperte di quell'utente. */
+  refreshUser(userId: number) {
+    const conns = [...this.conns].filter((c) => c.user.id === userId);
+    if (conns.length === 0) return;
+    const user = this.chat.rooms.getUser(userId);
+    for (const c of conns) {
+      c.user = user;
+      this.send(c, { type: "account", utente: user });
+    }
+  }
+
+  /** Chiude tutte le connessioni dell'utente (account sospeso). */
+  disconnectUser(userId: number, reason: string) {
+    for (const c of [...this.conns]) {
+      if (c.user.id !== userId) continue;
+      this.send(c, { type: "errore", messaggio: reason });
+      c.ws.close(4003, "sospeso");
+    }
   }
 
   heartbeat() {

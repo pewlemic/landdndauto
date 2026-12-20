@@ -2,7 +2,10 @@
 import { type Db, transaction } from "../db/database.js";
 import { NotFoundError } from "../db/repository.js";
 import type { EventKind, Member, Role, RoomEvent, User } from "../shared/chat-types.js";
+import { isAccountRole } from "../shared/permissions.js";
+import { activeSuspension, describeSuspension, loadUser } from "./accounts.js";
 import { hashPassword, hashToken, newInviteCode, newToken, verifyPassword } from "./auth.js";
+import { AuthError, ForbiddenError } from "./errors.js";
 
 export type { EventKind, Member, Role, RoomEvent, User };
 
@@ -19,13 +22,16 @@ export interface Room {
 export type NewEvent = Pick<RoomEvent, "roomId" | "kind" | "text"> &
   Partial<Pick<RoomEvent, "userId" | "characterId" | "input" | "visibleTo" | "clientId">>;
 
-export class AuthError extends Error {}
-export class ForbiddenError extends Error {}
+export { AuthError, ForbiddenError };
 
 export const NAME_PATTERN = /^[\p{L}\p{N} _'.-]{2,32}$/u;
 
 export class RoomRepository {
-  constructor(readonly db: Db) {}
+  constructor(
+    readonly db: Db,
+    /** Orologio (ms) per le sospensioni a tempo, sostituibile nei test. */
+    private now: () => number = Date.now,
+  ) {}
 
   // ---------- Utenti e accesso ----------
 
@@ -36,15 +42,18 @@ export class RoomRepository {
     if (this.db.prepare("SELECT 1 FROM users WHERE name = ?").get(clean)) {
       throw new AuthError(`Il nome ${clean} è già usato`);
     }
+    // I nuovi account partono come giocatore: livelli più alti li assegna un admin.
     const res = this.db.prepare("INSERT INTO users (name, password_hash) VALUES (?, ?)").run(clean, hashPassword(password));
-    const user = { id: Number(res.lastInsertRowid), name: clean };
+    const user = this.getUser(Number(res.lastInsertRowid));
     return { user, token: this.issueToken(user.id) };
   }
 
   login(name: string, password: string): { user: User; token: string } {
     const r = this.db.prepare("SELECT * FROM users WHERE name = ?").get(name.trim()) as Row | undefined;
     if (!r || !verifyPassword(password, r.password_hash as string)) throw new AuthError("Nome o password errati");
-    return { user: { id: r.id as number, name: r.name as string }, token: this.issueToken(r.id as number) };
+    const suspended = activeSuspension(this.db, r.id as number, this.now());
+    if (suspended) throw new ForbiddenError(describeSuspension(suspended));
+    return { user: this.getUser(r.id as number), token: this.issueToken(r.id as number) };
   }
 
   logout(token: string): void {
@@ -53,16 +62,24 @@ export class RoomRepository {
 
   userForToken(token: string | null | undefined): User | null {
     if (!token) return null;
-    const r = this.db
-      .prepare("SELECT u.id, u.name FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?")
-      .get(hashToken(token)) as Row | undefined;
-    return r ? { id: r.id as number, name: r.name as string } : null;
+    const r = this.db.prepare("SELECT user_id FROM auth_tokens WHERE token_hash = ?").get(hashToken(token)) as Row | undefined;
+    if (!r) return null;
+    const userId = r.user_id as number;
+    // Un account sospeso non può usare nemmeno i token vecchi.
+    if (activeSuspension(this.db, userId, this.now())) return null;
+    return loadUser(this.db, userId);
   }
 
   getUser(id: number): User {
-    const r = this.db.prepare("SELECT id, name FROM users WHERE id = ?").get(id) as Row | undefined;
-    if (!r) throw new NotFoundError(`Utente non trovato: ${id}`);
-    return { id: r.id as number, name: r.name as string };
+    const u = loadUser(this.db, id);
+    if (!u) throw new NotFoundError(`Utente non trovato: ${id}`);
+    return u;
+  }
+
+  /** L'utente con quel nome (senza badare a maiuscole), se esiste. */
+  findUserByName(name: string): User | undefined {
+    const r = this.db.prepare("SELECT id FROM users WHERE name = ?").get(name.trim()) as Row | undefined;
+    return r ? this.getUser(r.id as number) : undefined;
   }
 
   private issueToken(userId: number): string {
@@ -233,7 +250,7 @@ export function canSee(event: RoomEvent, userId: number, role: Role): boolean {
 }
 
 const MEMBER_SELECT = `
-  SELECT m.user_id, u.name AS user_name, m.role, m.character_id, c.name AS character_name
+  SELECT m.user_id, u.name AS user_name, u.role AS account_role, m.role, m.character_id, c.name AS character_name
   FROM room_members m JOIN users u ON u.id = m.user_id LEFT JOIN characters c ON c.id = m.character_id`;
 
 const EVENT_SELECT = `
@@ -255,6 +272,7 @@ function toMember(r: Row): Member {
     userId: r.user_id as number,
     userName: r.user_name as string,
     role: r.role as Role,
+    accountRole: isAccountRole(r.account_role) ? r.account_role : "giocatore",
     characterId: (r.character_id as number | null) ?? null,
     characterName: (r.character_name as string | null) ?? null,
   };

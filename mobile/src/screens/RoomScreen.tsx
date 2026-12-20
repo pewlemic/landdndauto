@@ -10,6 +10,7 @@ import { Button } from "../components/Button";
 import { CharacterSheet } from "../components/CharacterSheet";
 import { CombatPanel } from "../components/CombatPanel";
 import { BottomSheet } from "../components/Sheet";
+import { RoleBadge } from "../components/RoleBadge";
 import { type QuickAction, buildOutgoing, canCast, castCommand, charactersInPlay, eventAuthor, isMyTurn, quickActionsFor, turnName } from "../logic";
 import { enablePush } from "../notifications";
 import { colors, ui } from "../theme";
@@ -18,7 +19,7 @@ import { useRoom } from "../useRoom";
 interface Props {
   api: Api;
   token: string;
-  user: User;
+  user: Pick<User, "id" | "name">;
   roomId: number;
   classes: CharacterClass[];
   skills: Skill[];
@@ -292,7 +293,10 @@ export function RoomScreen({ api, token, user, roomId, classes, skills, spells, 
                   <Text style={[ui.text, { fontWeight: "700" }]}>
                     <Text style={{ color: online ? colors.green : colors.muted }}>●</Text> {c?.name ?? m.userName}
                   </Text>
-                  <Text style={{ color: m.role === "master" ? colors.gold : colors.muted }}>{m.role === "master" ? "Master" : m.userName}</Text>
+                  <View style={[ui.row, { gap: 6 }]}>
+                    <RoleBadge role={m.accountRole} hidePlayer />
+                    <Text style={{ color: m.role === "master" ? colors.gold : colors.muted }}>{m.role === "master" ? "Master" : m.userName}</Text>
+                  </View>
                 </View>
                 {c ? (
                   <View style={{ marginTop: 8 }}>

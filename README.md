@@ -30,6 +30,7 @@ visualizzatore SQLite, ad esempio [DB Browser for SQLite](https://sqlitebrowser.
 `npm run server` avvia HTTP + WebSocket sulla porta 3000 (variabili `PORT` e `DB_PATH` per cambiarle).
 Aprendo http://localhost:3000 c'è una **chat di prova nel browser**: dopo `npm run db:reset` si entra come
 `Master` oppure `Giocatore1`…`Giocatore4`, password `prova1234`, tutti già nella stanza "Taverna del Drago".
+Ci sono anche `Admin` e `Moderatore` (stessa password) per provare i livelli di account.
 Apri due finestre (una da master, una da giocatore) per vedere i messaggi arrivare in tempo reale.
 
 **Un personaggio per account.** Ogni giocatore vive un solo personaggio, sempre lo stesso. Il percorso è:
@@ -98,13 +99,38 @@ percorso registra un account nuovo; quelli di prova `Giocatore1`…`Giocatore4` 
 | `POST /api/notifiche` | `{token}`: token Expo del telefono per le notifiche push |
 | `POST /api/notifiche/rimuovi` | `{token}`: smette di mandare push a quel telefono |
 
+**Livelli di account e permessi.** Ogni account ha un livello, e ogni livello ha tutti i permessi di quelli sotto più i suoi:
+
+| Livello | Cosa aggiunge |
+|---|---|
+| Giocatore | crea il personaggio, entra nelle stanze; (in arrivo) messaggi privati, leggere e scrivere nelle bacheche |
+| Master | apre stanze e ne fa il master; (in arrivo) pannello del master |
+| Moderatore | vede gli account, sospende e riattiva quelli di livello inferiore; (in arrivo) modera bacheche e segnalazioni |
+| Admin | cambia livello e permessi singoli degli account; (in arrivo) pannello di amministrazione |
+
+- I nuovi account partono come **Giocatore**. Chi aveva già aperto una stanza diventa **Master** con la migrazione.
+- L'admin può anche **concedere o togliere un singolo permesso** a un account (es. un giocatore che può aprire stanze).
+- Si agisce solo su account di livello più basso del proprio (l'admin anche sugli altri admin), mai sul proprio.
+- Un account **sospeso** (per N giorni o a tempo indeterminato) viene scollegato subito e non può accedere fino alla scadenza.
+- Il server controlla sempre i permessi; pagina e app li usano solo per mostrare o nascondere i tasti.
+- Tutto è in `src/shared/permissions.ts`: per cambiare cosa può fare un livello basta modificare quella tabella.
+- Ogni cambio finisce nel registro (`account_log`). Nella pagina web il tasto **🛡️ Account** (moderatori e admin) apre la gestione.
+- Su un server nuovo il primo admin si crea dalla riga di comando: `npm run admin -- NomeAccount`
+  (oppure `npm run admin -- NomeAccount master`; `npm run admin` da solo elenca gli account con il livello).
+
+API: `GET /api/permessi` (livelli e permessi), `GET /api/io` (dà anche `utente.role` e `utente.permissions`),
+`GET /api/admin/utenti`, `GET /api/admin/utenti/:id` (con il suo registro), `GET /api/admin/registro`,
+`POST /api/admin/utenti/:id/ruolo {ruolo}`, `POST /api/admin/utenti/:id/permessi {permesso, concesso: true|false|null}`,
+`POST /api/admin/utenti/:id/sospendi {giorni|null, motivo}`, `POST /api/admin/utenti/:id/riattiva`.
+
 **WebSocket** su `ws://localhost:3000/ws?token=<token>`, messaggi JSON:
 
 - dal client: `{type:"entra", stanza, dopo?}`, `{type:"scrivi", stanza, testo, clientId?}`,
   `{type:"scrivendo", stanza}`, `{type:"esci", stanza}`, `{type:"ping"}`
 - dal server: `benvenuto`, `stanza` (stato completo, con combattimento ed effetti), `evento`, `personaggio` (scheda aggiornata),
   `presenza` (chi è online), `scrivendo`, `inviato` (conferma di un `clientId`), `combattimento`
-  (ordine, round, turno, timer ed effetti; i PF dei mostri solo al master), `notifica` ("tocca a te"), `errore`, `pong`
+  (ordine, round, turno, timer ed effetti; i PF dei mostri solo al master), `notifica` ("tocca a te"),
+  `account` (livello o permessi cambiati), `errore`, `pong`. Un account sospeso viene chiuso con il codice 4003.
 
 ## Combattimento ed effetti (automazioni)
 
@@ -177,6 +203,8 @@ src/
     commands.ts  comandi testuali per la chat
   server/
     auth.ts      password (scrypt), token, codici d'invito
+    accounts.ts  livelli di account, permessi singoli, sospensioni, registro dello staff
+    errors.ts    errori di accesso (401) e di permesso (403)
     rooms.ts     utenti, stanze, membri ed eventi nel database
     chat.ts      logica della chat: permessi master/giocatore, comandi, eventi (senza rete)
     combat.ts    combattimento, timer dei turni, mostri ed effetti a durata (salvati nel database)
@@ -186,9 +214,10 @@ src/
     main.ts      avvio (npm run server)
   shared/
     chat-types.ts  tipi dei messaggi tra server e app (usati da entrambi)
+    permissions.ts livelli di account e permessi (usati da server, pagina e app)
 mobile/        app per telefono (Expo): vedi mobile/README.md
 public/        chat di prova nel browser
-scripts/       db:reset e demo
+scripts/       db:reset, demo e admin (cambia il livello di un account)
 test/          test con Vitest
 ```
 

@@ -95,7 +95,9 @@ class Client {
 
 describe("combattimento sul server", () => {
   it("manda lo stato a tutti, 'tocca a te' sul WebSocket a chi è online e push a chi non lo è", async () => {
-    const master = (await http("/api/registrati", { body: { nome: "Master", password: "password1" } })).body.token;
+    const reg = (await http("/api/registrati", { body: { nome: "Master", password: "password1" } })).body;
+    app.chat.accounts.setRole(null, reg.user.id, "master");
+    const master = reg.token;
     const anna = (await http("/api/registrati", { body: { nome: "Anna", password: "password1" } })).body.token;
     const bruno = (await http("/api/registrati", { body: { nome: "Bruno", password: "password1" } })).body.token;
     const room = (await http("/api/stanze", { token: master, body: { nome: "Arena" } })).body;
