@@ -22,12 +22,19 @@ export interface RoomState {
   effetti: ActiveEffect[];
 }
 
+/** Scelte di creazione: CA, PF e punteggi finali li calcola il server (regole SRD 5.2). */
 export interface NewCharacterInput {
   nome: string;
   classe: string;
+  background: string;
+  /** Punteggi del point buy (8-15, massimo 27 punti). */
   caratteristiche: Record<string, number>;
-  classeArmatura: number;
+  /** Aumenti del background: +2/+1 oppure +1/+1/+1. */
+  aumenti: Record<string, number>;
+  armatura: string | null;
+  scudo: boolean;
   abilita: string[];
+  maestria: string[];
   incantesimi: string[];
 }
 

@@ -12,7 +12,7 @@ import {
   spellAttackBonus,
   spellSaveDc,
 } from "../../src/core/rules.js";
-import { ABILITIES, ABILITY_NAMES, type Ability, type AbilityScores, type Character, type CharacterClass, type Skill, type Spell } from "../../src/core/types.js";
+import { ABILITIES, ABILITY_NAMES, type Ability, type AbilityScores, type Background, type Character, type CharacterClass, type Skill, type Spell } from "../../src/core/types.js";
 import type { ActiveEffect, CombatState, Member, Role, RoomEvent } from "../../src/shared/chat-types.js";
 
 export { formatModifier };
@@ -271,6 +271,17 @@ export function assignScores(values: readonly number[], primary: Ability): Abili
   const scores = {} as AbilityScores;
   order.forEach((a, i) => (scores[a] = sorted[i] ?? 10));
   return scores;
+}
+
+/**
+ * Aumenti del background suggeriti: +2 sulla caratteristica principale della classe
+ * (se il background la prevede, altrimenti sulla prima) e +1 sulla Costituzione se possibile.
+ */
+export function defaultBonuses(cls: CharacterClass, bg: Background): Partial<Record<Ability, number>> {
+  const plus2 = bg.abilities.includes(cls.primaryAbility) ? cls.primaryAbility : bg.abilities[0];
+  const rest = bg.abilities.filter((a) => a !== plus2);
+  const plus1 = rest.includes("COS") ? "COS" : rest[0]!;
+  return { [plus2]: 2, [plus1]: 1 };
 }
 
 /** Aggiunge o toglie una scelta, senza superare il massimo consentito. */

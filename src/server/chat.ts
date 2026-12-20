@@ -1,6 +1,7 @@
 // Logica della chat di gioco, indipendente dal trasporto (WebSocket o HTTP).
 // Ogni cosa scritta in una stanza diventa un evento salvato nel database; i comandi
 // (tiri, incantesimi, PE...) sono eseguiti qui, sul server, così nessun client può barare.
+import type { CreationChoice } from "../core/creation.js";
 import { DiceError } from "../core/dice.js";
 import type { Character, NewCharacter } from "../core/types.js";
 import { transaction } from "../db/database.js";
@@ -148,6 +149,14 @@ export class ChatService {
     if (this.rooms.characterOf(user.id) !== null) throw new ForbiddenError("Hai già un personaggio: ogni account ne ha uno solo");
     // Tutto sincrono: tra il controllo qui sopra e l'assegnazione non può infilarsi un'altra richiesta.
     const c = this.game.createCharacter({ ...input, playerName: user.name });
+    this.rooms.setCharacterOwner(c.id, user.id);
+    return c;
+  }
+
+  /** Creazione dal modulo dell'app o della pagina web: tutte le regole dell'SRD 5.2 controllate dal server. */
+  createFromChoices(user: User, choice: CreationChoice): Character {
+    if (this.rooms.characterOf(user.id) !== null) throw new ForbiddenError("Hai già un personaggio: ogni account ne ha uno solo");
+    const c = this.game.createFromChoices(choice, user.name);
     this.rooms.setCharacterOwner(c.id, user.id);
     return c;
   }

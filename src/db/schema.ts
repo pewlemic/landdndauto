@@ -208,4 +208,16 @@ export const MIGRATIONS: string[] = [
      AND character_id NOT IN (SELECT id FROM characters WHERE owner_user_id = room_members.user_id);
   CREATE UNIQUE INDEX characters_owner ON characters(owner_user_id) WHERE owner_user_id IS NOT NULL;
   `,
+  /* 5: creazione secondo l'SRD 5.2 (background, armatura, Maestria, incantesimi al 1° livello) */ `
+  ALTER TABLE classes ADD COLUMN armor_training      TEXT NOT NULL DEFAULT '[]';  -- JSON: ["leggera","scudo"]
+  ALTER TABLE classes ADD COLUMN starting_armor      TEXT NOT NULL DEFAULT '[]';  -- JSON: id delle armature
+  ALTER TABLE classes ADD COLUMN cantrips_at_level1  INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE classes ADD COLUMN spells_at_level1    INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE classes ADD COLUMN expertise_at_level1 INTEGER NOT NULL DEFAULT 0;
+
+  ALTER TABLE characters ADD COLUMN background_id TEXT;
+  ALTER TABLE characters ADD COLUMN armor_id      TEXT;
+  ALTER TABLE characters ADD COLUMN shield        INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE characters ADD COLUMN expertise     TEXT NOT NULL DEFAULT '[]';     -- JSON: id delle abilità
+  `,
 ];

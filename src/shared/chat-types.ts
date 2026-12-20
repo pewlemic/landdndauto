@@ -1,6 +1,7 @@
 // Tipi dei dati che server e app si scambiano (HTTP e WebSocket).
 // Solo tipi, nessuna dipendenza da database o rete: li importano sia il server sia l'app mobile.
-import type { Character, CharacterClass, Skill, Spell } from "../core/types.js";
+import type { Armor } from "../core/equipment.js";
+import type { Background, Character, CharacterClass, Skill, Spell } from "../core/types.js";
 
 export type Role = "master" | "giocatore";
 export type EventKind = "messaggio" | "narrazione" | "comando" | "sistema";
@@ -142,4 +143,8 @@ export interface RulesResponse {
   classi: CharacterClass[];
   abilita: Skill[];
   incantesimi: Spell[];
+  background: Background[];
+  armature: Armor[];
+  bonusScudo: number;
+  pointBuy: { punti: number; min: number; max: number; costi: Record<number, number> };
 }

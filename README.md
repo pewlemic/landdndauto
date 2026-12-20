@@ -42,6 +42,17 @@ Apri due finestre (una da master, una da giocatore) per vedere i messaggi arriva
 Chi fa solo il master può proseguire senza personaggio (il master non ne ha bisogno). Per provare tutto il
 percorso registra un account nuovo; quelli di prova `Giocatore1`…`Giocatore4` hanno già il loro personaggio.
 
+**Regole di creazione (SRD 5.2.1)**, controllate dal server; pagina web e app mostrano i numeri in anteprima:
+
+- **Caratteristiche**: point buy con **27 punti**, ogni punteggio da 8 a 15 (costi 9→1, 10→2, 11→3, 12→4, 13→5, 14→7, 15→9).
+  La schiera standard 15, 14, 13, 12, 10, 8 costa esattamente 27.
+- **Background** (Accolito, Criminale, Sapiente, Soldato): +2 e +1, oppure +1/+1/+1, su tre caratteristiche fisse; dà 2 abilità.
+- **Abilità**: esattamente quante ne dà la classe, dalla sua lista, più le 2 del background; il Ladro sceglie la Maestria in 2 (competenza doppia).
+- **CA**: calcolata dall'armatura del pacchetto iniziale della classe (10 + DES senza armatura; leggera + DES; media + DES max 2; pesante fissa; scudo +2).
+- **PF**: dado vita massimo + COS al 1° livello, poi valore fisso (d6→4, d8→5, d10→6) + COS, minimo 1 per livello.
+- **Incantesimi al 1° livello**: Mago e Chierico 3 trucchetti + 4, Bardo 2 + 4, Paladino 2 (lancia già dal 1° livello).
+- **Tiri salvezza**: modificatore + competenza (+2 al 1° livello) in quelli della classe. Iniziativa = DES, Percezione passiva = 10 + Percezione.
+
 **Come funziona**
 
 - Ogni stanza ha un **master** (chi la crea) e dei **giocatori**, che entrano con un codice d'invito
@@ -76,8 +87,8 @@ percorso registra un account nuovo; quelli di prova `Giocatore1`…`Giocatore4` 
 | `POST /api/registrati`, `POST /api/accedi` | `{nome, password}` → `{user, token}` |
 | `POST /api/esci` | invalida il token |
 | `GET /api/io` | utente, sue stanze e il suo personaggio (`personaggio`, `null` se va ancora creato) |
-| `GET /api/regole` | classi, abilità e incantesimi (per creare il personaggio) |
-| `POST /api/personaggi` | `{nome, classe, caratteristiche, classeArmatura, abilita, incantesimi}`: crea il personaggio dell'account (403 se c'è già) |
+| `GET /api/regole` | classi, abilità, incantesimi, background, armature e point buy (per creare il personaggio) |
+| `POST /api/personaggi` | `{nome, classe, background, caratteristiche, aumenti, armatura, scudo, abilita, maestria, incantesimi}`: crea il personaggio dell'account (403 se c'è già, 400 se non rispetta le regole); CA e PF li calcola il server |
 | `POST /api/stanze` | `{nome}`: crea una stanza, chi la crea è master |
 | `POST /api/stanze/entra` | `{codice}`: entra con il codice d'invito, insieme al proprio personaggio (403 se non c'è o gioca altrove) |
 | `GET /api/stanze/:id` | membri, personaggi, ultimi eventi, utenti online |
@@ -218,4 +229,5 @@ test/          test con Vitest
 - **SQLite locale** per sviluppo e test; lo schema è SQL standard e si potrà portare su PostgreSQL alla pubblicazione.
 - **Dadi con generatore iniettabile**: i test usano un seme fisso, così i risultati sono riproducibili.
 
-Meccaniche ispirate all'SRD 5.1 (CC-BY-4.0); nomi e descrizioni sono riscritti in italiano.
+Meccaniche dal System Reference Document 5.2.1 di Wizards of the Coast LLC, disponibile su
+https://www.dndbeyond.com/srd con licenza Creative Commons Attribution 4.0 (CC-BY-4.0); nomi e descrizioni sono riscritti in italiano.

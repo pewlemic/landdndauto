@@ -118,24 +118,31 @@ describe("migrazione a un personaggio per account", () => {
     db.exec("PRAGMA foreign_keys = ON;");
     for (let v = 0; v < 3; v++) db.exec(MIGRATIONS[v]!);
     db.exec("PRAGMA user_version = 3");
-    seedRules(db);
-    const g = new GameService(new Repository(db), seededRng(1));
+    // Dati scritti con lo schema di allora (SQL a mano: il codice di oggi usa le colonne nuove).
+    db.exec(`INSERT INTO classes (id, name, hit_die, primary_ability, saving_throws, skill_choices, skill_count, caster_type)
+             VALUES ('guerriero', 'Guerriero', 10, 'FOR', '[]', '[]', 2, 'nessuno')`);
+    const oldChar = (name: string) =>
+      ({ id: Number(db.prepare(`INSERT INTO characters (name, player_name, class_id, str, dex, con, int, wis, cha, max_hp, current_hp, armor_class)
+                                VALUES (?, 'x', 'guerriero', 10, 10, 10, 10, 10, 10, 10, 10, 10)`).run(name).lastInsertRowid) });
     const r = new RoomRepository(db);
-    const c = new ChatService(r, g);
     const m = r.register("Master", "password1").user;
     const u = r.register("Anna", "password1").user;
-    const room = c.createRoom(m, "Vecchia");
-    const [a, b] = [SAMPLE_CHARACTERS[0]!, SAMPLE_CHARACTERS[1]!].map((s) => g.createCharacter(s));
+    const code = "VECCHIA1";
+    const room = { id: Number(db.prepare("INSERT INTO rooms (name, invite_code, created_by) VALUES ('Vecchia', ?, ?)").run(code, m.id).lastInsertRowid) };
+    db.prepare("INSERT INTO room_members (room_id, user_id, role) VALUES (?, ?, 'master')").run(room.id, m.id);
+    const [a, b] = [oldChar("Brunilde"), oldChar("Elandor")];
     db.prepare("UPDATE characters SET owner_user_id = ?").run(u.id); // due personaggi allo stesso utente
     r.addPlayer(room.id, u.id);
     db.prepare("UPDATE room_members SET character_id = ? WHERE user_id = ?").run(b!.id, u.id); // giocava il secondo
 
     migrate(db);
+    seedRules(db);
     expect(r.characterOf(u.id)).toBe(a!.id);
     expect(r.characterOwner(b!.id)).toBeNull();
     expect(r.member(room.id, u.id)?.characterId).toBeNull();
     // Rientrando con il codice si siede con il suo unico personaggio.
-    c.joinByCode(u, room.inviteCode);
+    const c = new ChatService(r, new GameService(new Repository(db), seededRng(1)));
+    c.joinByCode(u, code);
     expect(r.member(room.id, u.id)?.characterName).toBe("Brunilde");
     db.close();
   });

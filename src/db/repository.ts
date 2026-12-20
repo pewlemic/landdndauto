@@ -87,13 +87,15 @@ export class Repository {
       const res = this.db
         .prepare(
           `INSERT INTO characters (name, player_name, class_id, level, xp, str, dex, con, int, wis, cha,
-                                   max_hp, current_hp, armor_class, spell_slots)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                   max_hp, current_hp, armor_class, spell_slots,
+                                   background_id, armor_id, shield, expertise)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           c.name, c.playerName, c.classId, c.level, c.xp,
           c.abilities.FOR, c.abilities.DES, c.abilities.COS, c.abilities.INT, c.abilities.SAG, c.abilities.CAR,
           c.maxHp, c.currentHp, c.armorClass, JSON.stringify(c.spellSlots),
+          c.backgroundId ?? null, c.armorId ?? null, c.shield ? 1 : 0, JSON.stringify(c.expertise ?? []),
         );
       const newId = Number(res.lastInsertRowid);
       this.replaceLists(newId, c.skillProficiencies, c.knownSpells);
@@ -108,13 +110,15 @@ export class Repository {
         .prepare(
           `UPDATE characters SET name = ?, player_name = ?, class_id = ?, level = ?, xp = ?,
              str = ?, dex = ?, con = ?, int = ?, wis = ?, cha = ?,
-             max_hp = ?, current_hp = ?, armor_class = ?, spell_slots = ?
+             max_hp = ?, current_hp = ?, armor_class = ?, spell_slots = ?,
+             background_id = ?, armor_id = ?, shield = ?, expertise = ?
            WHERE id = ?`,
         )
         .run(
           c.name, c.playerName, c.classId, c.level, c.xp,
           c.abilities.FOR, c.abilities.DES, c.abilities.COS, c.abilities.INT, c.abilities.SAG, c.abilities.CAR,
-          c.maxHp, c.currentHp, c.armorClass, JSON.stringify(c.spellSlots), c.id,
+          c.maxHp, c.currentHp, c.armorClass, JSON.stringify(c.spellSlots),
+          c.backgroundId ?? null, c.armorId ?? null, c.shield ? 1 : 0, JSON.stringify(c.expertise ?? []), c.id,
         );
       this.replaceLists(c.id, c.skillProficiencies, c.knownSpells);
     });
@@ -179,6 +183,10 @@ export class Repository {
       knownSpells: spells,
       spellSlots: JSON.parse(r.spell_slots as string) as number[],
       createdAt: r.created_at as string,
+      backgroundId: (r.background_id as string | null) ?? null,
+      armorId: (r.armor_id as string | null) ?? null,
+      shield: r.shield === 1,
+      expertise: JSON.parse((r.expertise as string | null) ?? "[]") as string[],
     };
   }
 
@@ -220,6 +228,11 @@ function toClass(r: Row): CharacterClass {
     skillCount: r.skill_count as number,
     casterType: r.caster_type as CharacterClass["casterType"],
     spellcastingAbility: (r.spellcasting_ability as Ability | null) ?? null,
+    armorTraining: JSON.parse((r.armor_training as string | null) ?? "[]"),
+    startingArmor: JSON.parse((r.starting_armor as string | null) ?? "[]"),
+    cantripsAtLevel1: (r.cantrips_at_level1 as number | null) ?? 0,
+    spellsAtLevel1: (r.spells_at_level1 as number | null) ?? 0,
+    expertiseAtLevel1: (r.expertise_at_level1 as number | null) ?? 0,
   };
 }
 

@@ -22,7 +22,7 @@ beforeEach(() => {
 
 describe("database", () => {
   it("applica le migrazioni e carica i dati di regole", () => {
-    expect((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(4);
+    expect((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(5);
     expect(repo.listSkills()).toHaveLength(18);
     expect(repo.listClasses().map((c) => c.id)).toContain("paladino");
     expect(repo.listSpells({ classId: "mago", maxLevel: 1 }).map((s) => s.id)).toEqual(
@@ -33,12 +33,12 @@ describe("database", () => {
 
   it("il seed è idempotente", () => {
     seedRules(db);
-    expect(repo.listSpells()).toHaveLength(15);
+    expect(repo.listSpells()).toHaveLength(24);
   });
 
   it("salva e rilegge il personaggio con tutte le liste", () => {
     const e = byName("Elandor");
-    expect(e).toMatchObject({ classId: "mago", level: 1, maxHp: 7, currentHp: 7, spellSlots: [2] });
+    expect(e).toMatchObject({ classId: "mago", level: 1, maxHp: 8, currentHp: 8, spellSlots: [2] }); // d6 + COS 14 (+2)
     expect(e.knownSpells).toContain("dardo-incantato");
     expect(repo.getSpell("Dardo Incantato").id).toBe("dardo-incantato");
     expect(repo.getSkill("Rapidità di Mano").id).toBe("rapidita-di-mano");
@@ -76,7 +76,7 @@ describe("automazioni", () => {
     const { character, levelsGained } = game.awardXp(id, 2700);
     expect(levelsGained).toEqual([2, 3, 4]);
     expect(character.level).toBe(4);
-    expect(character.maxHp).toBe(7 + 3 * 5);
+    expect(character.maxHp).toBe(8 + 3 * (4 + 2)); // valore fisso del d6 (4) + COS
     expect(character.currentHp).toBe(character.maxHp);
     expect(character.spellSlots).toEqual([4, 3]);
     expect(repo.recentLog(10, id).filter((l) => l.kind === "livello")).toHaveLength(3);

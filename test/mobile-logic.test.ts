@@ -20,9 +20,10 @@ import {
   turnName,
   webSocketUrl,
   xpProgress,
+  defaultBonuses,
 } from "../mobile/src/logic.js";
 import type { Character } from "../src/core/types.js";
-import { CLASSES, SKILLS, SPELLS } from "../src/data/seed-data.js";
+import { BACKGROUNDS, CLASSES, SKILLS, SPELLS } from "../src/data/seed-data.js";
 import type { ActiveEffect, CombatState, RoomEvent } from "../src/shared/chat-types.js";
 
 const mago = CLASSES.find((c) => c.id === "mago")!;
@@ -142,6 +143,12 @@ describe("creazione del personaggio", () => {
     expect(ids).toContain("dardo-incantato");
     expect(ids).not.toContain("palla-di-fuoco");
     expect(ids).not.toContain("cura-ferite");
+  });
+  it("suggerisce +2 sulla caratteristica principale e +1 sulla Costituzione, se il background li prevede", () => {
+    const bg = (id: string) => BACKGROUNDS.find((b) => b.id === id)!;
+    expect(defaultBonuses(mago, bg("sapiente"))).toEqual({ INT: 2, COS: 1 });
+    expect(defaultBonuses(mago, bg("soldato"))).toEqual({ FOR: 2, COS: 1 }); // INT non c'è: va sulla prima
+    expect(defaultBonuses(mago, bg("accolito"))).toEqual({ INT: 2, SAG: 1 });
   });
   it("non supera il numero massimo di scelte", () => {
     expect(toggleLimited(["a", "b"], "c", 2)).toEqual(["a", "b"]);

@@ -84,12 +84,16 @@ class Client {
   }
 }
 
+// Guerriero Soldato: 27 punti esatti (15+12+14+8+13+10), +2 FOR e +1 COS dal background.
 const character = (nome: string) => ({
   nome,
   classe: "guerriero",
-  caratteristiche: { FOR: 16, DES: 12, COS: 14, INT: 10, SAG: 10, CAR: 10 },
-  classeArmatura: 16,
-  abilita: ["atletica"],
+  background: "soldato",
+  caratteristiche: { FOR: 15, DES: 12, COS: 14, INT: 8, SAG: 13, CAR: 10 },
+  aumenti: { FOR: 2, COS: 1 },
+  armatura: "cotta-di-maglia",
+  scudo: true,
+  abilita: ["percezione", "sopravvivenza"],
 });
 
 describe("server di chat", () => {
@@ -120,8 +124,23 @@ describe("server di chat", () => {
 
     const bad = await http("/api/personaggi", { token: playerToken, body: { ...character("Ugo"), abilita: ["arcano"] } });
     expect(bad.status).toBe(400);
-    const created = await http("/api/personaggi", { token: playerToken, body: character("Kara") });
+    // Regole dell'SRD 5.2 controllate dal server.
+    const tooMany = await http("/api/personaggi", { token: playerToken, body: { ...character("Ugo"), caratteristiche: { FOR: 15, DES: 15, COS: 15, INT: 8, SAG: 10, CAR: 8 } } });
+    expect(tooMany.status).toBe(400);
+    expect(tooMany.body.errore).toMatch(/29 punti caratteristica: il massimo è 27/);
+    const over15 = await http("/api/personaggi", { token: playerToken, body: { ...character("Ugo"), caratteristiche: { FOR: 16, DES: 8, COS: 8, INT: 8, SAG: 8, CAR: 8 } } });
+    expect(over15.body.errore).toMatch(/da 8 a 15/);
+    const badBonus = await http("/api/personaggi", { token: playerToken, body: { ...character("Ugo"), aumenti: { FOR: 2, INT: 1 } } });
+    expect(badBonus.body.errore).toMatch(/Soldato può aumentare solo/);
+    const plate = await http("/api/personaggi", { token: playerToken, body: { ...character("Ugo"), armatura: "armatura-a-piastre" } });
+    expect(plate.body.errore).toMatch(/equipaggiamento iniziale/);
+    const created = await http("/api/personaggi", { token: playerToken, body: { ...character("Kara"), classeArmatura: 30 } });
     expect(created.status).toBe(201);
+    // CA e PF li calcola il server: cotta di maglia 16 + scudo 2; d10 + COS 15 (+2).
+    expect(created.body).toMatchObject({
+      abilities: { FOR: 17, COS: 15 }, armorClass: 18, maxHp: 12, backgroundId: "soldato", shield: true,
+      skillProficiencies: ["atletica", "intimidire", "percezione", "sopravvivenza"],
+    });
     charId = created.body.id;
     // Un solo personaggio per account.
     const second = await http("/api/personaggi", { token: playerToken, body: character("Lia") });

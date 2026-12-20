@@ -53,16 +53,22 @@ export function seedRules(db: Db): void {
 
     const cls = db.prepare(`
       INSERT INTO classes (id, name, hit_die, primary_ability, saving_throws, skill_choices,
-                           skill_count, caster_type, spellcasting_ability)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           skill_count, caster_type, spellcasting_ability, armor_training, starting_armor,
+                           cantrips_at_level1, spells_at_level1, expertise_at_level1)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET name = excluded.name, hit_die = excluded.hit_die,
         primary_ability = excluded.primary_ability, saving_throws = excluded.saving_throws,
         skill_choices = excluded.skill_choices, skill_count = excluded.skill_count,
-        caster_type = excluded.caster_type, spellcasting_ability = excluded.spellcasting_ability`);
+        caster_type = excluded.caster_type, spellcasting_ability = excluded.spellcasting_ability,
+        armor_training = excluded.armor_training, starting_armor = excluded.starting_armor,
+        cantrips_at_level1 = excluded.cantrips_at_level1, spells_at_level1 = excluded.spells_at_level1,
+        expertise_at_level1 = excluded.expertise_at_level1`);
     for (const c of CLASSES) {
       cls.run(
         c.id, c.name, c.hitDie, c.primaryAbility, JSON.stringify(c.savingThrows),
         JSON.stringify(c.skillChoices), c.skillCount, c.casterType, c.spellcastingAbility,
+        JSON.stringify(c.armorTraining), JSON.stringify(c.startingArmor),
+        c.cantripsAtLevel1, c.spellsAtLevel1, c.expertiseAtLevel1,
       );
     }
 

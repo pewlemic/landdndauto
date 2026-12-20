@@ -5,7 +5,9 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { DiceError } from "../core/dice.js";
-import { RulesError } from "../core/rules.js";
+import { ARMORS, SHIELD_BONUS } from "../core/equipment.js";
+import { POINT_BUY_BUDGET, POINT_BUY_COST, POINT_BUY_MAX, POINT_BUY_MIN, RulesError } from "../core/rules.js";
+import { BACKGROUNDS } from "../data/seed-data.js";
 import { ABILITIES, type Character } from "../core/types.js";
 import { NotFoundError } from "../db/repository.js";
 import type { GameService } from "../game/service.js";
@@ -52,12 +54,20 @@ const NewRoom = z.object({ nome: z.string().min(1).max(60) });
 const JoinRoom = z.object({ codice: z.string().min(4).max(12) });
 const PushTokenBody = z.object({ token: z.string().min(10).max(200) });
 const score = z.number().int().min(1).max(30);
+const bonus = z.number().int().min(0).max(2);
+// Il client manda solo le scelte: punteggi, aumenti, armatura, abilità. CA e PF li calcola il server.
 const NewCharacterBody = z.object({
   nome: z.string().min(1).max(40),
   classe: z.string().min(1).max(40),
+  background: z.string().min(1).max(40),
+  /** Punteggi del point buy (8-15, massimo 27 punti), prima del background. */
   caratteristiche: z.object(Object.fromEntries(ABILITIES.map((a) => [a, score])) as Record<(typeof ABILITIES)[number], typeof score>),
-  classeArmatura: z.number().int().min(1).max(30),
+  /** Aumenti del background: +2/+1 oppure +1/+1/+1. */
+  aumenti: z.partialRecord(z.enum(ABILITIES), bonus).default({}),
+  armatura: z.string().max(40).nullable().default(null),
+  scudo: z.boolean().default(false),
   abilita: z.array(z.string()).max(10).default([]),
+  maestria: z.array(z.string()).max(4).default([]),
   incantesimi: z.array(z.string()).max(30).default([]),
 });
 
@@ -103,6 +113,10 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
         classi: game.repo.listClasses(),
         abilita: game.repo.listSkills(),
         incantesimi: game.repo.listSpells(),
+        background: BACKGROUNDS,
+        armature: ARMORS,
+        bonusScudo: SHIELD_BONUS,
+        pointBuy: { punti: POINT_BUY_BUDGET, min: POINT_BUY_MIN, max: POINT_BUY_MAX, costi: POINT_BUY_COST },
       });
     }
 
@@ -135,13 +149,17 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
     // --- personaggi ---
     if (method === "POST" && path === "/api/personaggi") {
       const b = NewCharacterBody.parse(await readJson(req));
-      const c = chat.createCharacter(user, {
-        name: b.nome.trim(),
+      const c = chat.createFromChoices(user, {
+        name: b.nome,
         classId: b.classe,
-        abilities: b.caratteristiche,
-        armorClass: b.classeArmatura,
-        skillProficiencies: b.abilita,
-        knownSpells: b.incantesimi,
+        backgroundId: b.background,
+        baseScores: b.caratteristiche,
+        bonuses: b.aumenti,
+        armorId: b.armatura,
+        shield: b.scudo,
+        skills: b.abilita,
+        expertise: b.maestria,
+        spells: b.incantesimi,
       });
       return json(res, 201, c);
     }

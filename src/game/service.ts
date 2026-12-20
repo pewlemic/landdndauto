@@ -11,6 +11,7 @@ import {
   initiative,
   levelForXp,
   maxHitPoints,
+  passivePerception,
   proficiencyBonus,
   savingThrow,
   savingThrowModifier,
@@ -22,6 +23,9 @@ import {
   XP_THRESHOLDS,
 } from "../core/rules.js";
 import { type RollKind, rollModifiers } from "../core/combat.js";
+import { type CreationChoice, buildLevelOneCharacter } from "../core/creation.js";
+import { ARMORS, findArmor } from "../core/equipment.js";
+import { BACKGROUNDS } from "../data/seed-data.js";
 import { ABILITIES, type Ability, type Character, type NewCharacter, type Spell } from "../core/types.js";
 import type { Repository } from "../db/repository.js";
 
@@ -83,6 +87,21 @@ export class GameService {
 
   // ---------- Creazione ----------
 
+  /**
+   * Crea un personaggio di 1° livello dalle scelte del giocatore, controllando tutte le regole
+   * dell'SRD 5.2: point buy da 27 punti, aumenti del background, abilità, armatura, incantesimi.
+   */
+  createFromChoices(choice: CreationChoice, playerName: string): Character {
+    const built = buildLevelOneCharacter(choice, {
+      classes: this.repo.listClasses(),
+      backgrounds: BACKGROUNDS,
+      skills: this.repo.listSkills(),
+      spells: this.repo.listSpells(),
+      armors: ARMORS,
+    });
+    return this.createCharacter({ ...built, playerName });
+  }
+
   createCharacter(input: NewCharacter): Character {
     const cls = this.repo.getClass(input.classId);
     const level = input.level ?? 1;
@@ -97,15 +116,23 @@ export class GameService {
       throw new RulesError(`Esiste già un personaggio chiamato ${input.name}`);
     }
 
+    // Le abilità vengono dalla classe e dal background (SRD 5.2).
+    const bg = input.backgroundId ? BACKGROUNDS.find((b) => b.id === input.backgroundId) : undefined;
+    if (input.backgroundId && !bg) throw new RulesError(`Background sconosciuto: ${input.backgroundId}`);
+    const fromBackground: string[] = bg ? [...bg.skills] : [];
     const skills = [...new Set(input.skillProficiencies)];
     for (const s of skills) {
       this.repo.getSkill(s);
-      if (!cls.skillChoices.includes(s)) {
+      if (!cls.skillChoices.includes(s) && !fromBackground.includes(s)) {
         throw new RulesError(`${cls.name} non può scegliere l'abilità ${s}`);
       }
     }
-    if (skills.length > cls.skillCount) {
+    const fromClass = skills.filter((s) => !fromBackground.includes(s));
+    if (fromClass.length > cls.skillCount) {
       throw new RulesError(`${cls.name} sceglie al massimo ${cls.skillCount} abilità`);
+    }
+    for (const s of input.expertise ?? []) {
+      if (!skills.includes(s)) throw new RulesError(`Maestria solo nelle abilità in cui sei competente (${s})`);
     }
 
     const maxSpell = highestSpellLevel(cls, level);
@@ -337,13 +364,27 @@ export class GameService {
       const m = abilityModifier(c.abilities[a]);
       return `${a} ${c.abilities[a]} (${m >= 0 ? "+" : ""}${m})`;
     }).join(" · ");
+    const bg = BACKGROUNDS.find((b) => b.id === c.backgroundId);
+    const armor = findArmor(c.armorId);
+    const gear = [armor?.name, c.shield ? "scudo" : null].filter(Boolean).join(" + ") || "senza armatura";
+    const saves = ABILITIES.map((a) => {
+      const m = savingThrowModifier(c, cls, a);
+      return `${a} ${m >= 0 ? "+" : ""}${m}${cls.savingThrows.includes(a) ? "*" : ""}`;
+    }).join(" ");
     const lines = [
-      `${c.name} — ${cls.name} liv. ${c.level} (${c.xp} PE) — giocatore: ${c.playerName}`,
-      `PF ${c.currentHp}/${c.maxHp} · CA ${c.armorClass} · Competenza +${proficiencyBonus(c.level)}`,
+      `${c.name} — ${cls.name} liv. ${c.level} (${c.xp} PE)${bg ? ` · ${bg.name}` : ""} — giocatore: ${c.playerName}`,
+      `PF ${c.currentHp}/${c.maxHp} · CA ${c.armorClass} (${gear}) · Competenza +${proficiencyBonus(c.level)} · ` +
+        `Iniziativa ${abilityModifier(c.abilities.DES) >= 0 ? "+" : ""}${abilityModifier(c.abilities.DES)} · ` +
+        `Percezione passiva ${passivePerception(c, this.repo.getSkill("percezione"))}`,
       abs,
+      `Tiri salvezza: ${saves} (* = competente)`,
     ];
     if (c.skillProficiencies.length) {
-      lines.push(`Abilità: ${c.skillProficiencies.map((s) => this.repo.getSkill(s).name).join(", ")}`);
+      lines.push(
+        `Abilità: ${c.skillProficiencies
+          .map((s) => this.repo.getSkill(s).name + (c.expertise?.includes(s) ? " (Maestria)" : ""))
+          .join(", ")}`,
+      );
     }
     if (cls.spellcastingAbility) {
       lines.push(
