@@ -9,6 +9,7 @@ import { type CommandTarget, HELP, runCommand } from "../game/commands.js";
 import type { GameService } from "../game/service.js";
 import { NotFoundError } from "../db/repository.js";
 import type { ActiveEffect, CombatState, Role } from "../shared/chat-types.js";
+import { AccountService } from "./accounts.js";
 import { CombatError, CombatService, type Notice, type Target } from "./combat.js";
 import { ForbiddenError, type Member, type Room, type RoomEvent, type RoomRepository, type User } from "./rooms.js";
 
@@ -67,6 +68,8 @@ export class ChatService {
   /** Ultimo stato di combattimento ed effetti mandato per ogni stanza. */
   private lastCombat = new Map<number, string>();
   readonly combat: CombatService;
+  /** Livelli e permessi degli account: ogni azione controlla qui se l'utente può farla. */
+  readonly accounts: AccountService;
 
   constructor(
     readonly rooms: RoomRepository,
@@ -74,6 +77,7 @@ export class ChatService {
     opts: ChatOptions = {},
   ) {
     this.combat = new CombatService(rooms.db, game, rooms, opts.now);
+    this.accounts = new AccountService(rooms.db, opts.now);
     // Le condizioni e i potenziamenti attivi cambiano in automatico i tiri del personaggio.
     game.effectsOf = (id) => this.combat.effectNamesOf(id);
   }
@@ -114,6 +118,7 @@ export class ChatService {
   // ---------- Stanze e membri ----------
 
   createRoom(user: User, name: string): Room {
+    this.accounts.require(user.id, "stanze.crea");
     const room = this.rooms.createRoom(name, user.id);
     this.system(room.id, `${user.name} apre la stanza "${room.name}" come master`);
     return room;
@@ -128,6 +133,7 @@ export class ChatService {
     if (!room) throw new NotFoundError("Codice d'invito non valido");
     const m = this.rooms.member(room.id, user.id);
     if (m && (m.role === "master" || m.characterId !== null)) return room;
+    this.accounts.require(user.id, "gioco.gioca");
 
     const characterId = this.rooms.characterOf(user.id);
     if (characterId === null) throw new ForbiddenError("Crea prima il tuo personaggio, poi potrai entrare nelle stanze");
@@ -146,6 +152,7 @@ export class ChatService {
 
   /** Crea il personaggio dell'account. Ne è permesso uno solo. */
   createCharacter(user: User, input: Omit<NewCharacter, "playerName">): Character {
+    this.accounts.require(user.id, "gioco.gioca");
     if (this.rooms.characterOf(user.id) !== null) throw new ForbiddenError("Hai già un personaggio: ogni account ne ha uno solo");
     // Tutto sincrono: tra il controllo qui sopra e l'assegnazione non può infilarsi un'altra richiesta.
     const c = this.game.createCharacter({ ...input, playerName: user.name });
@@ -155,6 +162,7 @@ export class ChatService {
 
   /** Creazione dal modulo dell'app o della pagina web: tutte le regole dell'SRD 5.2 controllate dal server. */
   createFromChoices(user: User, choice: CreationChoice): Character {
+    this.accounts.require(user.id, "gioco.gioca");
     if (this.rooms.characterOf(user.id) !== null) throw new ForbiddenError("Hai già un personaggio: ogni account ne ha uno solo");
     const c = this.game.createFromChoices(choice, user.name);
     this.rooms.setCharacterOwner(c.id, user.id);

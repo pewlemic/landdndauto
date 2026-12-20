@@ -31,6 +31,7 @@ beforeEach(() => {
   chat.onNotice((n) => notices.push(n));
   chat.onCombatChange(() => combatChanges++);
   master = rooms.register("Master", "password1").user;
+  chat.accounts.setRole(null, master.id, "master");
   const room = chat.createRoom(master, "Taverna");
   roomId = room.id;
   players = SAMPLE_CHARACTERS.map((s, i) => {

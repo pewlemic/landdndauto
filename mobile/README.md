@@ -22,7 +22,7 @@ Usa le stesse regole del server (cartella `../src/core`) e gli stessi tipi dei m
    ```
    Compare un codice QR.
 5. Inquadra il QR: su Android con l'app Expo Go ("Scan QR code"), su iPhone con la Fotocamera.
-6. Entra con `Giocatore1` / `prova1234` (oppure `Master` / `prova1234`).
+6. Entra con `Giocatore1` / `prova1234` (oppure `Master`, `Moderatore` o `Admin`, stessa password: il livello dell'account compare accanto al nome).
 
 L'app trova da sola l'indirizzo del server (è lo stesso PC che le manda il QR, porta 3000).
 Se non si collega, nella schermata di accesso scrivi in "Indirizzo del server" l'IP del PC,

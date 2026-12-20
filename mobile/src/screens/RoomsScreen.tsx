@@ -3,7 +3,9 @@ import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "re
 import type { CharacterClass } from "../../../src/core/types.js";
 import type { MeResponse } from "../../../src/shared/chat-types.js";
 import { type Api, ApiError } from "../api";
+import { hasPermission } from "../../../src/shared/permissions.js";
 import { Button } from "../components/Button";
+import { RoleBadge } from "../components/RoleBadge";
 import { colors, ui } from "../theme";
 
 interface Props {
@@ -64,10 +66,13 @@ export function RoomsScreen({ api, classes, onOpenRoom, onNewCharacter, onLogout
       <View style={[ui.row, { justifyContent: "space-between", marginBottom: 16 }]}>
         <View>
           <Text style={ui.title}>Le tue stanze</Text>
-          <Text style={ui.muted}>
-            Ciao {me?.utente.name ?? ""}
-            {me?.personaggio ? ` · giochi ${me.personaggio.name}` : ""}
-          </Text>
+          <View style={[ui.row, { gap: 6 }]}>
+            <Text style={ui.muted}>
+              Ciao {me?.utente.name ?? ""}
+              {me?.personaggio ? ` · giochi ${me.personaggio.name}` : ""}
+            </Text>
+            {me ? <RoleBadge role={me.utente.role} /> : null}
+          </View>
         </View>
         <Button title="Esci" variant="secondary" onPress={onLogout} />
       </View>
@@ -93,6 +98,7 @@ export function RoomsScreen({ api, classes, onOpenRoom, onNewCharacter, onLogout
         </View>
       </View>
 
+      {hasPermission(me?.utente, "stanze.crea") ? (
       <View style={ui.card}>
         <Text style={ui.h2}>Crea una stanza (sarai il master)</Text>
         <View style={[ui.row, { gap: 8 }]}>
@@ -100,6 +106,7 @@ export function RoomsScreen({ api, classes, onOpenRoom, onNewCharacter, onLogout
           <Button title="Crea" onPress={() => action("create", () => api.createRoom(roomName.trim()))} disabled={!roomName.trim()} busy={busy === "create"} />
         </View>
       </View>
+      ) : null}
 
       <View style={ui.card}>
         <Text style={ui.h2}>Il tuo personaggio</Text>

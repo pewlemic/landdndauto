@@ -12,6 +12,7 @@
     "dev": "tsx watch src/server/main.ts",
     "db:reset": "tsx scripts/reset-db.ts",
     "demo": "tsx scripts/demo.ts",
+    "admin": "tsx scripts/admin.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",

@@ -105,7 +105,11 @@ describe("server di chat", () => {
 
   it("registrazione, stanza, invito e personaggio via HTTP", async () => {
     expect((await http("/salute")).body).toEqual({ ok: true });
-    masterToken = (await http("/api/registrati", { body: { nome: "Master", password: "password1" } })).body.token;
+    const reg = (await http("/api/registrati", { body: { nome: "Master", password: "password1" } })).body;
+    expect(reg.user).toMatchObject({ name: "Master", role: "giocatore" });
+    masterToken = reg.token;
+    expect((await http("/api/stanze", { token: masterToken, body: { nome: "Cripta" } })).status).toBe(403);
+    app.chat.accounts.setRole(null, reg.user.id, "master");
     playerToken = (await http("/api/registrati", { body: { nome: "Anna", password: "password1" } })).body.token;
     player2Token = (await http("/api/registrati", { body: { nome: "Bruno", password: "password1" } })).body.token;
 
