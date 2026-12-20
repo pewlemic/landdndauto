@@ -14,7 +14,10 @@
     "demo": "tsx scripts/demo.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "mobile": "npm --prefix mobile start",
+    "mobile:install": "npm --prefix mobile install",
+    "typecheck:mobile": "npm --prefix mobile run typecheck"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

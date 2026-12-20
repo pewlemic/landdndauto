@@ -1,7 +1,7 @@
 # Land — GdR play-by-chat in stile DnD con automazioni
 
-Nucleo del gioco (regole, dadi, database locale, comandi da chat) e server di chat
-in tempo reale con stanze, master e giocatori. È la base su cui poggerà l'app mobile.
+Nucleo del gioco (regole, dadi, database locale, comandi da chat), server di chat
+in tempo reale con stanze, master e giocatori, e app mobile Expo (cartella `mobile/`).
 
 ## Requisiti
 
@@ -14,7 +14,8 @@ npm install
 npm run db:reset   # crea data/land.db con regole, 4 personaggi e una stanza di prova
 npm run server     # avvia il server di chat su http://localhost:3000
 npm run demo       # simula una piccola sessione di gioco in chat (senza server)
-npm test           # 84 test automatici
+npm test           # 97 test automatici
+npm run mobile:install && npm run mobile   # app per telefono con Expo Go (vedi sotto)
 npm run typecheck  # controllo dei tipi TypeScript
 ```
 
@@ -80,6 +81,14 @@ Apri due finestre (una da master, una da giocatore) per vedere i messaggi arriva
 - dal server: `benvenuto`, `stanza` (stato completo), `evento`, `personaggio` (scheda aggiornata),
   `presenza` (chi è online), `scrivendo`, `inviato` (conferma di un `clientId`), `errore`, `pong`
 
+## App mobile
+
+La cartella `mobile/` contiene l'app per telefono (Expo, React Native): accesso, stanze, chat in tempo reale,
+scheda del personaggio che si aggiorna da sola, tasti rapidi per tiri e incantesimi, creazione del personaggio.
+Riusa le regole di `src/core` e i tipi dei messaggi di `src/shared`. Per provarla sul telefono con **Expo Go**
+segui [mobile/README.md](mobile/README.md): in breve, `npm run server` in un Prompt dei comandi,
+`npm run mobile` in un altro, e si inquadra il QR.
+
 ## Struttura
 
 ```
@@ -100,6 +109,9 @@ src/
     protocol.ts  formato dei messaggi WebSocket
     app.ts       server HTTP + WebSocket
     main.ts      avvio (npm run server)
+  shared/
+    chat-types.ts  tipi dei messaggi tra server e app (usati da entrambi)
+mobile/        app per telefono (Expo): vedi mobile/README.md
 public/        chat di prova nel browser
 scripts/       db:reset e demo
 test/          test con Vitest
