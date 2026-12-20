@@ -1,47 +1,18 @@
 // Accesso ai dati di utenti, stanze, membri ed eventi della chat.
 import { type Db, transaction } from "../db/database.js";
 import { NotFoundError } from "../db/repository.js";
+import type { EventKind, Member, Role, RoomEvent, User } from "../shared/chat-types.js";
 import { hashPassword, hashToken, newInviteCode, newToken, verifyPassword } from "./auth.js";
 
+export type { EventKind, Member, Role, RoomEvent, User };
+
 type Row = Record<string, unknown>;
-
-export type Role = "master" | "giocatore";
-export type EventKind = "messaggio" | "narrazione" | "comando" | "sistema";
-
-export interface User {
-  id: number;
-  name: string;
-}
 
 export interface Room {
   id: number;
   name: string;
   inviteCode: string;
   createdBy: number;
-  createdAt: string;
-}
-
-export interface Member {
-  userId: number;
-  userName: string;
-  role: Role;
-  characterId: number | null;
-  characterName: string | null;
-}
-
-export interface RoomEvent {
-  id: number;
-  roomId: number;
-  userId: number | null;
-  userName: string | null;
-  characterId: number | null;
-  characterName: string | null;
-  kind: EventKind;
-  input: string | null;
-  text: string;
-  /** null = visibile a tutti; altrimenti solo a quell'utente e al master. */
-  visibleTo: number | null;
-  clientId: string | null;
   createdAt: string;
 }
 

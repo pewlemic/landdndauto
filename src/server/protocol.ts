@@ -1,8 +1,6 @@
 // Formato dei messaggi WebSocket tra app e server. Validato con Zod: il server
 // non si fida mai di ciò che arriva dal client.
 import { z } from "zod";
-import type { Character } from "../core/types.js";
-import type { Member, RoomEvent } from "./rooms.js";
 
 const roomId = z.number().int().positive();
 
@@ -25,20 +23,4 @@ export const ClientMessage = z.discriminatedUnion("type", [
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
-export type ServerMessage =
-  | { type: "benvenuto"; utente: { id: number; name: string } }
-  | {
-      type: "stanza";
-      stanza: { id: number; name: string; inviteCode: string | null; ruolo: string };
-      membri: Member[];
-      personaggi: Character[];
-      eventi: RoomEvent[];
-      online: number[];
-    }
-  | { type: "evento"; evento: RoomEvent }
-  | { type: "personaggio"; stanza: number; personaggio: Character }
-  | { type: "presenza"; stanza: number; online: number[] }
-  | { type: "scrivendo"; stanza: number; utente: number }
-  | { type: "inviato"; clientId: string; evento: number; nuovo: boolean }
-  | { type: "errore"; messaggio: string; clientId?: string }
-  | { type: "pong" };
+export type { ServerMessage } from "../shared/chat-types.js";

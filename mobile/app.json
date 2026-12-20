@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Land",
+    "slug": "land-gdr",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.land.gdr"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#17120f",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.land.gdr"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store"
+    ],
+    "backgroundColor": "#17120f",
+    "scheme": "land"
+  }
+}
