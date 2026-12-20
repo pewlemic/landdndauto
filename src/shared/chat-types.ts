@@ -34,6 +34,54 @@ export interface RoomEvent {
   createdAt: string;
 }
 
+// ---------- Combattimento ed effetti ----------
+
+export interface ActiveEffect {
+  id: number;
+  name: string;
+  /** Personaggio colpito dall'effetto, oppure partecipante al combattimento (per i mostri). */
+  characterId: number | null;
+  combatantId: number | null;
+  targetName: string;
+  concentration: boolean;
+  casterCharacterId: number | null;
+  casterName: string | null;
+  /** Round che restano (null = finché non viene tolto). */
+  roundsLeft: number | null;
+  /** Descrizione delle conseguenze automatiche, se è una condizione nota. */
+  rules: string | null;
+}
+
+export interface Combatant {
+  id: number;
+  name: string;
+  characterId: number | null;
+  initiative: number;
+  bonus: number;
+  /** PF e CA dei mostri: li vede solo il master (per i personaggi stanno nella scheda). */
+  hp: number | null;
+  maxHp: number | null;
+  armorClass: number | null;
+  /** Stato di salute visibile a tutti, es. "ferito" (solo per i mostri). */
+  health: string | null;
+  deathSaves: { successes: number; failures: number };
+  /** null = in gioco; altrimenti fuori dai turni. */
+  out: "sconfitto" | "morto" | "stabile" | null;
+}
+
+export interface CombatState {
+  id: number;
+  status: "preparazione" | "attivo";
+  round: number;
+  /** Partecipante di turno (id di Combatant). */
+  turnOf: number | null;
+  /** Utente che deve agire ora (giocatore del personaggio, o il master per i mostri). */
+  turnUserId: number | null;
+  /** Partecipanti già in ordine di iniziativa. */
+  order: Combatant[];
+  timer: { seconds: number; autoSkip: boolean; deadline: string | null } | null;
+}
+
 /** Messaggi che il server manda sul WebSocket. */
 export type ServerMessage =
   | { type: "benvenuto"; utente: User }
@@ -44,7 +92,12 @@ export type ServerMessage =
       personaggi: Character[];
       eventi: RoomEvent[];
       online: number[];
+      combattimento: CombatState | null;
+      effetti: ActiveEffect[];
     }
+  | { type: "combattimento"; stanza: number; combattimento: CombatState | null; effetti: ActiveEffect[] }
+  /** "Tocca a te", promemoria del timer: l'app la mostra come notifica. */
+  | { type: "notifica"; stanza: number; titolo: string; testo: string }
   | { type: "evento"; evento: RoomEvent }
   | { type: "personaggio"; stanza: number; personaggio: Character }
   | { type: "presenza"; stanza: number; online: number[] }

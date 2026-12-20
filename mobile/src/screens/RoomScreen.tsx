@@ -8,8 +8,10 @@ import type { Api } from "../api";
 import { Bar } from "../components/Bar";
 import { Button } from "../components/Button";
 import { CharacterSheet } from "../components/CharacterSheet";
+import { CombatPanel } from "../components/CombatPanel";
 import { BottomSheet } from "../components/Sheet";
-import { type QuickAction, buildOutgoing, canCast, castCommand, charactersInPlay, eventAuthor, quickActionsFor } from "../logic";
+import { type QuickAction, buildOutgoing, canCast, castCommand, charactersInPlay, eventAuthor, isMyTurn, quickActionsFor, turnName } from "../logic";
+import { enablePush } from "../notifications";
 import { colors, ui } from "../theme";
 import { useRoom } from "../useRoom";
 
@@ -25,7 +27,9 @@ interface Props {
   onNewCharacter: () => void;
 }
 
-type Tab = "chat" | "scheda" | "gruppo";
+type Tab = "chat" | "scheda" | "turni" | "gruppo";
+
+const TAB_LABELS: Record<Tab, string> = { chat: "💬 Chat", scheda: "📜 Scheda", turni: "⚔️ Turni", gruppo: "🛡 Gruppo" };
 
 export function RoomScreen({ api, token, user, roomId, classes, skills, spells, onBack, onNewCharacter }: Props) {
   const room = useRoom(api, token, roomId);
@@ -39,6 +43,7 @@ export function RoomScreen({ api, token, user, roomId, classes, skills, spells, 
   const [amount, setAmount] = useState("");
   const [myCharacters, setMyCharacters] = useState<Character[] | null>(null);
   const [chooseError, setChooseError] = useState<string | null>(null);
+  const [pushStatus, setPushStatus] = useState<string | null>(null);
 
   const isMaster = room.info?.ruolo === "master";
   const me = room.members.find((m) => m.userId === user.id);
@@ -56,6 +61,13 @@ export function RoomScreen({ api, token, user, roomId, classes, skills, spells, 
     });
     return () => sub.remove();
   }, [onBack]);
+
+  // L'avviso "tocca a te" resta in alto qualche secondo.
+  useEffect(() => {
+    if (!room.notice) return;
+    const t = setTimeout(room.clearNotice, 7000);
+    return () => clearTimeout(t);
+  }, [room.notice, room.clearNotice]);
 
   useEffect(() => {
     if (needsCharacter && myCharacters === null) api.me().then((r) => setMyCharacters(r.personaggi)).catch(() => setMyCharacters([]));
@@ -121,12 +133,27 @@ export function RoomScreen({ api, token, user, roomId, classes, skills, spells, 
         </View>
       </View>
       <View style={styles.tabs}>
-        {(["chat", "scheda", "gruppo"] as Tab[]).map((t) => (
+        {(["chat", "scheda", "turni", "gruppo"] as Tab[]).map((t) => (
           <Pressable key={t} onPress={() => setTab(t)} style={[styles.tab, tab === t && styles.tabOn]} accessibilityRole="tab">
-            <Text style={[styles.tabText, tab === t && { color: colors.bg }]}>{t === "chat" ? "💬 Chat" : t === "scheda" ? "📜 Scheda" : "🛡 Gruppo"}</Text>
+            <Text style={[styles.tabText, tab === t && { color: colors.bg }]} numberOfLines={1}>
+              {TAB_LABELS[t]}
+            </Text>
           </Pressable>
         ))}
       </View>
+
+      {room.notice ? (
+        <Pressable onPress={() => { room.clearNotice(); setTab("turni"); }} style={styles.notice} accessibilityRole="alert">
+          <Text style={{ color: colors.bg, fontWeight: "800" }}>{room.notice.title}</Text>
+          <Text style={{ color: colors.bg }}>{room.notice.body}</Text>
+        </Pressable>
+      ) : turnName(room.combat) && tab !== "turni" ? (
+        <Pressable onPress={() => setTab("turni")} style={[styles.turnStrip, isMyTurn(room.combat, user.id) && styles.turnStripMine]}>
+          <Text style={{ color: isMyTurn(room.combat, user.id) ? colors.bg : colors.text, fontWeight: "700" }}>
+            ⚔️ Round {room.combat!.round} · {isMyTurn(room.combat, user.id) ? "tocca a te!" : `tocca a ${turnName(room.combat)}`}
+          </Text>
+        </Pressable>
+      ) : null}
 
       {needsCharacter ? (
         <ScrollView contentContainerStyle={{ padding: 16 }}>
@@ -250,6 +277,19 @@ export function RoomScreen({ api, token, user, roomId, classes, skills, spells, 
           ) : (
             <Text style={ui.muted}>{isMaster ? "Nessun giocatore ha ancora scelto un personaggio." : "Scegli un personaggio per vedere la scheda."}</Text>
           )}
+        </ScrollView>
+      ) : tab === "turni" ? (
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 + insets.bottom }}>
+          <CombatPanel
+            combat={room.combat}
+            effects={room.effects}
+            characters={room.characters}
+            userId={user.id}
+            isMaster={isMaster}
+            send={(cmd) => room.write(cmd)}
+            pushStatus={pushStatus}
+            onEnablePush={() => enablePush(api).then(setPushStatus).catch(() => setPushStatus("Non sono riuscito ad attivare le notifiche."))}
+          />
         </ScrollView>
       ) : (
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
@@ -379,7 +419,10 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: "row", gap: 6, padding: 8, borderBottomWidth: 1, borderBottomColor: colors.border },
   tab: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: "center", backgroundColor: colors.panel },
   tabOn: { backgroundColor: colors.gold },
-  tabText: { color: colors.text, fontWeight: "600" },
+  tabText: { color: colors.text, fontWeight: "600", fontSize: 13 },
+  notice: { backgroundColor: colors.gold, paddingVertical: 8, paddingHorizontal: 14 },
+  turnStrip: { backgroundColor: colors.panelAlt, paddingVertical: 6, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: colors.border },
+  turnStripMine: { backgroundColor: colors.gold },
   bubble: {
     backgroundColor: colors.panel,
     borderRadius: 12,

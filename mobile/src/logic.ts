@@ -13,7 +13,7 @@ import {
   spellSaveDc,
 } from "../../src/core/rules.js";
 import { ABILITIES, ABILITY_NAMES, type Ability, type AbilityScores, type Character, type CharacterClass, type Skill, type Spell } from "../../src/core/types.js";
-import type { Member, Role, RoomEvent } from "../../src/shared/chat-types.js";
+import type { ActiveEffect, CombatState, Member, Role, RoomEvent } from "../../src/shared/chat-types.js";
 
 export { formatModifier };
 
@@ -120,6 +120,75 @@ export function charactersInPlay(members: Member[], characters: Map<number, Char
   return members
     .map((m) => (m.characterId ? characters.get(m.characterId) : undefined))
     .filter((c): c is Character => c !== undefined);
+}
+
+// ---------- Combattimento ----------
+
+export interface CombatRow {
+  id: number;
+  name: string;
+  initiative: number;
+  monster: boolean;
+  isTurn: boolean;
+  /** "12/12 PF" per i personaggi (e i mostri, per il master), altrimenti lo stato: "ferito". */
+  hpText: string | null;
+  /** Barra dei PF, null se i PF non si vedono. */
+  ratio: number | null;
+  out: string | null;
+  /** "💀 2✓ 1✗" se è a terra e tira contro la morte. */
+  death: string | null;
+  effects: ActiveEffect[];
+}
+
+/** Righe dell'ordine di iniziativa, già pronte da disegnare. */
+export function combatRows(combat: CombatState, characters: Map<number, Character>, effects: ActiveEffect[]): CombatRow[] {
+  return combat.order.map((c) => {
+    const ch = c.characterId ? characters.get(c.characterId) : undefined;
+    const hp = ch ? { cur: ch.currentHp, max: ch.maxHp } : c.hp !== null && c.maxHp !== null ? { cur: c.hp, max: c.maxHp } : null;
+    return {
+      id: c.id,
+      name: c.name,
+      initiative: c.initiative,
+      monster: c.characterId === null,
+      isTurn: c.id === combat.turnOf,
+      hpText: hp ? `${hp.cur}/${hp.max} PF` : c.health,
+      ratio: hp ? clamp(hp.cur / Math.max(1, hp.max)) : null,
+      out: c.out,
+      death: ch && ch.currentHp === 0 && !c.out ? `💀 ${c.deathSaves.successes}✓ ${c.deathSaves.failures}✗` : null,
+      effects: effects.filter((e) => (c.characterId !== null && e.characterId === c.characterId) || e.combatantId === c.id),
+    };
+  });
+}
+
+/** Nome di chi deve agire ora. */
+export function turnName(combat: CombatState | null): string | null {
+  if (!combat || combat.status !== "attivo") return null;
+  return combat.order.find((c) => c.id === combat.turnOf)?.name ?? null;
+}
+
+export function isMyTurn(combat: CombatState | null, userId: number): boolean {
+  return combat?.status === "attivo" && combat.turnUserId === userId;
+}
+
+/** Tempo che resta al turno: "4:05", "2h 10m"; null senza timer. */
+export function timeLeft(deadline: string | null | undefined, now: number): string | null {
+  if (!deadline) return null;
+  const left = Math.max(0, Math.round((Date.parse(deadline) - now) / 1000));
+  const h = Math.floor(left / 3600);
+  const m = Math.floor((left % 3600) / 60);
+  const s = left % 60;
+  return h ? `${h}h ${m}m` : `${m}:${String(s).padStart(2, "0")}`;
+}
+
+/** "Avvelenato · 3r", con la concentrazione segnata. */
+export function effectLabel(e: ActiveEffect): string {
+  return `${e.concentration ? "🧠 " : ""}${e.name}${e.roundsLeft !== null ? ` · ${e.roundsLeft}r` : ""}`;
+}
+
+/** Effetti sui personaggi che non sono nell'ordine di iniziativa (o tutti, se non c'è combattimento). */
+export function effectsOutsideCombat(combat: CombatState | null, effects: ActiveEffect[]): ActiveEffect[] {
+  const inCombat = new Set((combat?.order ?? []).map((c) => c.characterId));
+  return effects.filter((e) => e.characterId !== null && !inCombat.has(e.characterId));
 }
 
 // ---------- Scheda del personaggio ----------

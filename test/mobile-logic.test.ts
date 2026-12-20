@@ -5,19 +5,25 @@ import {
   buildOutgoing,
   canCast,
   castCommand,
+  combatRows,
   defaultServerUrl,
+  effectLabel,
+  effectsOutsideCombat,
+  isMyTurn,
   mergeEvents,
   normalizeServerUrl,
   quickActionsFor,
   sheetView,
   spellChoices,
+  timeLeft,
   toggleLimited,
+  turnName,
   webSocketUrl,
   xpProgress,
 } from "../mobile/src/logic.js";
 import type { Character } from "../src/core/types.js";
 import { CLASSES, SKILLS, SPELLS } from "../src/data/seed-data.js";
-import type { RoomEvent } from "../src/shared/chat-types.js";
+import type { ActiveEffect, CombatState, RoomEvent } from "../src/shared/chat-types.js";
 
 const mago = CLASSES.find((c) => c.id === "mago")!;
 const guerriero = CLASSES.find((c) => c.id === "guerriero")!;
@@ -140,5 +146,48 @@ describe("creazione del personaggio", () => {
   it("non supera il numero massimo di scelte", () => {
     expect(toggleLimited(["a", "b"], "c", 2)).toEqual(["a", "b"]);
     expect(toggleLimited(["a", "b"], "a", 2)).toEqual(["b"]);
+  });
+});
+
+describe("combattimento nell'app", () => {
+  const combat: CombatState = {
+    id: 1,
+    status: "attivo",
+    round: 2,
+    turnOf: 11,
+    turnUserId: 5,
+    timer: { seconds: 120, autoSkip: false, deadline: "2026-01-01T00:02:00.000Z" },
+    order: [
+      { id: 10, name: "Goblin", characterId: null, initiative: 17, bonus: 2, hp: null, maxHp: null, armorClass: null, health: "ferito", deathSaves: { successes: 0, failures: 0 }, out: null },
+      { id: 11, name: "Vex", characterId: 4, initiative: 12, bonus: 3, hp: null, maxHp: null, armorClass: null, health: null, deathSaves: { successes: 1, failures: 2 }, out: null },
+    ],
+  };
+  const effects: ActiveEffect[] = [
+    { id: 1, name: "Avvelenato", characterId: 4, combatantId: null, targetName: "Vex", concentration: false, casterCharacterId: null, casterName: "Master", roundsLeft: 2, rules: "Svantaggio" },
+    { id: 2, name: "Benedizione", characterId: 9, combatantId: null, targetName: "Ugo", concentration: true, casterCharacterId: 3, casterName: "Mirta", roundsLeft: null, rules: null },
+  ];
+  const vex = { id: 4, name: "Vex", currentHp: 0, maxHp: 9 } as Character;
+
+  it("prepara le righe dell'ordine di iniziativa", () => {
+    const rows = combatRows(combat, new Map([[4, vex]]), effects);
+    expect(rows[0]).toMatchObject({ name: "Goblin", monster: true, hpText: "ferito", ratio: null, isTurn: false });
+    expect(rows[1]).toMatchObject({ name: "Vex", isTurn: true, hpText: "0/9 PF", ratio: 0, death: "💀 1✓ 2✗" });
+    expect(rows[1]!.effects.map((e) => e.name)).toEqual(["Avvelenato"]);
+  });
+
+  it("sa di chi è il turno e quanto tempo resta", () => {
+    expect(turnName(combat)).toBe("Vex");
+    expect(isMyTurn(combat, 5)).toBe(true);
+    expect(isMyTurn(combat, 6)).toBe(false);
+    expect(timeLeft(combat.timer!.deadline, Date.parse("2026-01-01T00:00:55.000Z"))).toBe("1:05");
+    expect(timeLeft("2026-01-01T03:00:00.000Z", Date.parse("2026-01-01T00:50:00.000Z"))).toBe("2h 10m");
+    expect(timeLeft(null, 0)).toBeNull();
+  });
+
+  it("etichette ed effetti fuori dal combattimento", () => {
+    expect(effectLabel(effects[0]!)).toBe("Avvelenato · 2r");
+    expect(effectLabel(effects[1]!)).toBe("🧠 Benedizione");
+    expect(effectsOutsideCombat(combat, effects).map((e) => e.targetName)).toEqual(["Ugo"]);
+    expect(effectsOutsideCombat(null, effects)).toHaveLength(2);
   });
 });

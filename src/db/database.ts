@@ -68,18 +68,20 @@ export function seedRules(db: Db): void {
 
     const spell = db.prepare(`
       INSERT INTO spells (id, name, level, school, casting_time, range, duration, description,
-                          effect_dice, effect_type, save_ability, attack_roll)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          effect_dice, effect_type, save_ability, attack_roll, concentration, condition)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET name = excluded.name, level = excluded.level,
         school = excluded.school, casting_time = excluded.casting_time, range = excluded.range,
         duration = excluded.duration, description = excluded.description,
         effect_dice = excluded.effect_dice, effect_type = excluded.effect_type,
-        save_ability = excluded.save_ability, attack_roll = excluded.attack_roll`);
+        save_ability = excluded.save_ability, attack_roll = excluded.attack_roll,
+        concentration = excluded.concentration, condition = excluded.condition`);
     const link = db.prepare("INSERT OR IGNORE INTO spell_classes (spell_id, class_id) VALUES (?, ?)");
     for (const s of SPELLS) {
       spell.run(
         s.id, s.name, s.level, s.school, s.castingTime, s.range, s.duration, s.description,
         s.effectDice, s.effectType, s.saveAbility, s.attackRoll ? 1 : 0,
+        s.concentration ? 1 : 0, s.condition ?? null,
       );
       db.prepare("DELETE FROM spell_classes WHERE spell_id = ?").run(s.id);
       for (const c of s.classes) link.run(s.id, c);
