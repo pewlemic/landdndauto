@@ -224,6 +224,19 @@ export class CombatService {
     }
     const base = words.join(" ").trim();
     if (!base) throw new CombatError("Scrivi il nome del mostro, es. /mostro Goblin x2 +2 pf 7 ca 15");
+    return this.addMonsterGroup(roomId, { name: base, count, bonus, hp: hpText, armorClass: ac });
+  }
+
+  /** Aggiunge `count` mostri uguali (dal comando /mostro o dal bestiario del pannello del master). */
+  addMonsterGroup(
+    roomId: number,
+    g: { name: string; count: number; bonus: number; hp: string | null; armorClass: number | null },
+  ): string {
+    const base = g.name.trim();
+    const { count, bonus } = g;
+    const hpText = g.hp;
+    const ac = g.armorClass;
+    if (!base) throw new CombatError("Manca il nome del mostro");
     if (base.length > 30 || base.startsWith("@")) throw new CombatError("Nome del mostro non valido");
     if (count < 1 || count > MAX_MONSTERS) throw new CombatError(`Puoi aggiungere da 1 a ${MAX_MONSTERS} mostri alla volta`);
     if (this.rooms.memberByCharacterName(roomId, base)) throw new CombatError(`${base} è già il nome di un personaggio`);
@@ -339,6 +352,24 @@ export class CombatService {
       }
     }
     return out;
+  }
+
+  /**
+   * Il personaggio lascia la stanza (allontanato o uscito): esce dal combattimento aperto
+   * (se era il suo turno si passa al prossimo) e perde gli effetti attivi in questa stanza.
+   */
+  removeCharacter(roomId: number, characterId: number): string[] {
+    const lines: string[] = [];
+    this.db.prepare("DELETE FROM effects WHERE room_id = ? AND character_id = ?").run(roomId, characterId);
+    const c = this.openCombat(roomId);
+    const x = c ? this.combatants(c.id).find((k) => k.characterId === characterId) : undefined;
+    if (!c || !x) return lines;
+    lines.push(`${x.name} esce dal combattimento.`);
+    // Se era il suo turno si passa al prossimo prima di toglierlo (round ed effetti contano come sempre).
+    if (c.status === "attivo" && c.turnOf === x.id) lines.push(...this.advance(roomId));
+    this.db.prepare("DELETE FROM combatants WHERE id = ?").run(x.id);
+    this.db.prepare("UPDATE combats SET turn_combatant_id = NULL WHERE id = ? AND turn_combatant_id = ?").run(c.id, x.id);
+    return lines;
   }
 
   /** Va avanti fino al prossimo che può agire, gestendo nuovi round, effetti scaduti e TS contro la morte. */

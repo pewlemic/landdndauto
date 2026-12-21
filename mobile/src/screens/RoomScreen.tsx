@@ -150,7 +150,15 @@ export function RoomScreen({ api, token, user, roomId, classes, skills, spells, 
         </Pressable>
       ) : null}
 
-      {needsCharacter ? (
+      {room.left ? (
+        <ScrollView contentContainerStyle={{ padding: 16 }}>
+          <View style={ui.card}>
+            <Text style={ui.h2}>Non sei più in questa stanza</Text>
+            <Text style={[ui.muted, { marginBottom: 10 }]}>{room.error}</Text>
+            <Button title="Torna alle stanze" variant="secondary" onPress={onBack} />
+          </View>
+        </ScrollView>
+      ) : needsCharacter ? (
         <ScrollView contentContainerStyle={{ padding: 16 }}>
           <View style={ui.card}>
             <Text style={ui.h2}>Il tuo personaggio non è in questa stanza</Text>
@@ -213,13 +221,22 @@ export function RoomScreen({ api, token, user, roomId, classes, skills, spells, 
           <View style={[styles.composer, { paddingBottom: 8 + insets.bottom }]}>
             <TextInput
               testID="messaggio"
+              editable={!room.info?.closedAt}
               style={[ui.input, { flex: 1, maxHeight: 110 }]}
               value={text}
               onChangeText={(t) => {
                 setText(t);
                 room.notifyTyping();
               }}
-              placeholder={isMaster ? (target ? `Narra, o /comando per ${target.name}` : "Narra la scena...") : "Parla, o scrivi /aiuto"}
+              placeholder={
+                room.info?.closedAt
+                  ? "🔒 Stanza chiusa: si legge ma non si scrive"
+                  : isMaster
+                    ? target
+                      ? `Narra, o /comando per ${target.name}`
+                      : "Narra la scena..."
+                    : "Parla, o scrivi /aiuto"
+              }
               placeholderTextColor={colors.muted}
               multiline
               onSubmitEditing={submit}

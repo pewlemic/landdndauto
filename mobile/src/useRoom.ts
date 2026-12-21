@@ -15,6 +15,8 @@ export interface RoomInfo {
   name: string;
   inviteCode: string | null;
   ruolo: "master" | "giocatore";
+  /** null = aperta; chiusa = si legge ma non si scrive. */
+  closedAt: string | null;
 }
 
 export interface RoomData {
@@ -33,6 +35,8 @@ export interface RoomData {
   effects: ActiveEffect[];
   /** Ultimo "tocca a te" o promemoria del timer, da mostrare in alto. */
   notice: { title: string; body: string; at: number } | null;
+  /** true = non fai più parte della stanza. */
+  left: boolean;
 }
 
 const EMPTY: RoomData = {
@@ -48,6 +52,7 @@ const EMPTY: RoomData = {
   combat: null,
   effects: [],
   notice: null,
+  left: false,
 };
 
 export function useRoom(api: Api, token: string, roomId: number) {
@@ -139,6 +144,10 @@ export function useRoom(api: Api, token: string, roomId: number) {
           );
           return patch((d) => ({ typing: d.typing.includes(m.utente) ? d.typing : [...d.typing, m.utente] }));
         }
+        case "uscito":
+          // Il master ti ha allontanato (o non sei più il master): la stanza si chiude da sola.
+          if (m.stanza !== roomId) return;
+          return patch(() => ({ error: m.messaggio, left: true }));
         case "inviato":
           return patch((d) => ({ pending: d.pending.filter((p) => p.clientId !== m.clientId) }));
         case "errore":

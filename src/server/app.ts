@@ -17,6 +17,7 @@ import { type PushSender, PushTokens, expoPushSender, isExpoPushToken } from "./
 import { AuthError, ForbiddenError, type RoomEvent, RoomRepository, type User, canSee } from "./rooms.js";
 import { ACCOUNT_ROLES, PERMISSIONS, ROLE_LABELS, ROLE_PERMISSIONS, permissionsOfRole } from "../shared/permissions.js";
 import type { AccountSummary } from "../shared/chat-types.js";
+import { ManagementService } from "./management.js";
 
 export interface AppOptions {
   /** Intervallo del controllo "connessione viva" in ms (default 30 s). */
@@ -65,6 +66,19 @@ const SuspendBody = z.object({
   giorni: z.number().int().min(1).max(3650).nullable().default(null),
   motivo: z.string().max(200).nullable().default(null),
 });
+const RenameBody = z.object({ nome: z.string().min(1).max(60) });
+const KickBody = z.object({ utente: z.number().int(), motivo: z.string().max(200).nullable().default(null) });
+const TransferBody = z.object({ utente: z.number().int() });
+const DeployBody = z.object({ scheda: z.number().int(), quanti: z.number().int().min(1).max(20).default(1) });
+const TemplateBody = z.object({
+  tipo: z.enum(["mostro", "png"]).default("mostro"),
+  nome: z.string().min(1).max(30),
+  /** Formula dei PF, es. "2d8+2", oppure un numero; null = senza PF. */
+  pf: z.string().max(20).nullable().default(null),
+  ca: z.number().int().min(1).max(40).nullable().default(null),
+  iniziativa: z.number().int().min(-10).max(20).default(0),
+  note: z.string().max(500).default(""),
+});
 const PushTokenBody = z.object({ token: z.string().min(10).max(200) });
 const score = z.number().int().min(1).max(30);
 const bonus = z.number().int().min(0).max(2);
@@ -88,6 +102,7 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
   const rooms = new RoomRepository(game.repo.db, opts.now);
   const chat = new ChatService(rooms, game, { now: opts.now });
   const accounts = chat.accounts;
+  const manage = new ManagementService(chat, opts.now);
   const pushTokens = new PushTokens(game.repo.db);
   const push = opts.push === undefined ? (process.env.PUSH === "off" ? null : expoPushSender) : opts.push;
   const hub = new Hub(chat, opts.messagesPerSecond ?? 5, pushTokens, push);
@@ -188,7 +203,13 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
 
     // --- gestione account (staff) ---
     if (method === "GET" && path === "/api/admin/utenti") return json(res, 200, accounts.list(user.id));
-    if (method === "GET" && path === "/api/admin/registro") return json(res, 200, accounts.log(user.id));
+    if (method === "GET" && path === "/api/admin/registro") {
+      const target = url.searchParams.get("utente");
+      const room = url.searchParams.get("stanza");
+      return json(res, 200, accounts.log(user.id, target ? Number(target) : undefined, { roomId: room ? Number(room) : undefined }));
+    }
+    if (method === "GET" && path === "/api/admin/stanze") return json(res, 200, manage.allRooms(user));
+    if (method === "GET" && path === "/api/admin/statistiche") return json(res, 200, manage.stats(user));
     const a = /^\/api\/admin\/utenti\/(\d+)(\/[a-z]+)?$/.exec(path);
     if (a) {
       const targetId = Number(a[1]);
@@ -213,6 +234,58 @@ export function createApp(game: GameService, opts: AppOptions = {}): App {
       if (changed) {
         hub.refreshUser(targetId);
         return json(res, 200, changed);
+      }
+    }
+
+    // --- pannello del master (e dell'admin per tutte le stanze) ---
+    if (method === "GET" && path === "/api/master/stanze") return json(res, 200, manage.myRooms(user));
+    const ms = /^\/api\/master\/stanze\/(\d+)(\/[a-z]+)?$/.exec(path);
+    if (ms) {
+      const roomId = Number(ms[1]);
+      const sub = ms[2] ?? "";
+      if (method === "GET" && sub === "") {
+        manage.requireRoomManager(user, roomId);
+        return json(res, 200, {
+          stanza: manage.room(roomId),
+          membri: rooms.members(roomId),
+          personaggi: chat.roomCharacters(roomId),
+          ...chat.combatState(roomId, "master"),
+          registro: accounts.logEntries({ roomId }),
+        });
+      }
+      if (method === "POST") {
+        let r;
+        if (sub === "/rinomina") r = manage.rename(user, roomId, RenameBody.parse(await readJson(req)).nome);
+        else if (sub === "/codice") r = manage.newInviteCode(user, roomId);
+        else if (sub === "/chiudi") r = manage.close(user, roomId);
+        else if (sub === "/riapri") r = manage.reopen(user, roomId);
+        else if (sub === "/espelli") {
+          const b = KickBody.parse(await readJson(req));
+          r = manage.kick(user, roomId, b.utente, b.motivo);
+          hub.leftRoom(roomId, b.utente, "Il master ti ha allontanato dalla stanza");
+        } else if (sub === "/master") {
+          const b = TransferBody.parse(await readJson(req));
+          const before = rooms.members(roomId).find((m) => m.role === "master");
+          r = manage.transfer(user, roomId, b.utente);
+          if (before && before.userId !== b.utente) hub.leftRoom(roomId, before.userId, "Non sei più il master di questa stanza");
+        } else if (sub === "/schiera") {
+          const b = DeployBody.parse(await readJson(req));
+          return json(res, 201, manage.deploy(user, b.scheda, roomId, b.quanti));
+        }
+        if (r) return json(res, 200, r);
+      }
+    }
+    if (path === "/api/master/bestiario") {
+      if (method === "GET") return json(res, 200, manage.templates(user));
+      if (method === "POST") return json(res, 201, manage.saveTemplate(user, templateInput(TemplateBody.parse(await readJson(req)))));
+    }
+    const mb = /^\/api\/master\/bestiario\/(\d+)$/.exec(path);
+    if (mb) {
+      const id = Number(mb[1]);
+      if (method === "POST") return json(res, 200, manage.saveTemplate(user, templateInput(TemplateBody.parse(await readJson(req))), id));
+      if (method === "DELETE") {
+        manage.deleteTemplate(user, id);
+        return json(res, 200, { ok: true });
       }
     }
 
@@ -377,6 +450,17 @@ class Hub {
     }
   }
 
+  /** L'utente non è più nella stanza (allontanato o non più master): smette di riceverne gli eventi. */
+  leftRoom(roomId: number, userId: number, reason: string) {
+    for (const c of this.conns) {
+      // Anche se la stanza non è aperta in questa connessione: così l'elenco delle stanze si aggiorna.
+      if (c.user.id !== userId) continue;
+      c.rooms.delete(roomId);
+      this.send(c, { type: "uscito", stanza: roomId, messaggio: reason });
+    }
+    this.presence(roomId);
+  }
+
   /** Chiude tutte le connessioni dell'utente (account sospeso). */
   disconnectUser(userId: number, reason: string) {
     for (const c of [...this.conns]) {
@@ -402,7 +486,7 @@ class Hub {
     const room = this.chat.rooms.getRoom(roomId);
     return {
       type: "stanza",
-      stanza: { id: room.id, name: room.name, inviteCode: member.role === "master" ? room.inviteCode : null, ruolo: member.role },
+      stanza: { id: room.id, name: room.name, inviteCode: member.role === "master" ? room.inviteCode : null, ruolo: member.role, closedAt: room.closedAt },
       membri: this.chat.rooms.members(roomId),
       personaggi: this.chat.roomCharacters(roomId),
       eventi: this.chat.rooms.eventsFor(roomId, user.id, { afterId }),
@@ -490,6 +574,10 @@ class Hub {
   private send(conn: Conn, msg: ServerMessage) {
     if (conn.ws.readyState === WebSocket.OPEN) conn.ws.send(JSON.stringify(msg));
   }
+}
+
+function templateInput(b: z.infer<typeof TemplateBody>) {
+  return { kind: b.tipo, name: b.nome, hp: b.pf, armorClass: b.ca, initBonus: b.iniziativa, notes: b.note };
 }
 
 // ---------- Utilità HTTP ----------

@@ -17,6 +17,8 @@ export interface Room {
   inviteCode: string;
   createdBy: number;
   createdAt: string;
+  /** null = aperta; chiusa = si legge ma non si scrive. */
+  closedAt: string | null;
 }
 
 export type NewEvent = Pick<RoomEvent, "roomId" | "kind" | "text"> &
@@ -264,6 +266,7 @@ function toRoom(r: Row): Room {
     inviteCode: r.invite_code as string,
     createdBy: r.created_by as number,
     createdAt: r.created_at as string,
+    closedAt: (r.closed_at as string | null) ?? null,
   };
 }
 

@@ -79,6 +79,31 @@
   #staff th, #staff td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; font-size:14px; }
   #staff td button { padding:3px 8px; font-size:13px; }
   #staff .sosp { color:#c33; font-size:12px; }
+  #master { max-width:1200px; margin:0 auto; padding:16px; }
+  #staff h2, #master h2 { margin:18px 0 8px; font-size:17px; }
+  #staff table, #master table { width:100%; border-collapse:collapse; background:var(--card); }
+  #master th, #master td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; font-size:14px; vertical-align:top; }
+  #master td button, #master .mini, #staff .mini { padding:3px 8px; font-size:13px; }
+  .sec { background:var(--card); color:var(--fg); border:1px solid var(--line); }
+  .panel-grid { display:grid; grid-template-columns: 240px 1fr; gap:16px; align-items:start; }
+  @media (max-width: 760px) { .panel-grid { grid-template-columns: 1fr; } }
+  .roomlist button { display:block; width:100%; text-align:left; margin-bottom:6px; background:var(--card); color:var(--fg); border:1px solid var(--line); }
+  .roomlist button.on { border-color:var(--accent); outline:2px solid var(--accent); }
+  .roomlist small { display:block; color:var(--muted); }
+  .toolbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .kpis { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:8px; }
+  .kpis div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .kpis b { display:block; font-size:24px; }
+  .kpis span { color:var(--muted); font-size:13px; }
+  .pill { display:inline-block; font-size:11px; padding:1px 7px; border-radius:10px; background:var(--line); }
+  .pill.closed { background:#8f2f3f; color:#fff; }
+  .pill.fight { background:var(--accent); color:#fff; }
+  .perm-grid { display:grid; grid-template-columns: 1fr 160px; gap:4px 10px; align-items:center; font-size:13px; padding:6px 0; }
+  form.tpl { display:grid; grid-template-columns: 110px 1fr 90px 70px 80px; gap:6px; align-items:end; }
+  #tpl-list td:last-child { white-space:nowrap; }
+  form.tpl label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); }
+  form.tpl .wide { grid-column: 1 / -2; }
+  @media (max-width: 760px) { form.tpl { grid-template-columns: 1fr 1fr; } form.tpl .wide { grid-column: 1 / -1; } }
 </style>
 </head>
 <body>
@@ -161,7 +186,8 @@
     <button id="notif" type="button" title="Avvisami quando tocca a me">🔔 Notifiche</button>
     <span id="me-pg" class="muted"></span>
     <span id="me-role" class="badge"></span>
-    <button type="button" id="open-staff" class="hidden" title="Livelli e sospensioni degli account">🛡️ Account</button>
+    <button type="button" id="open-master" class="hidden" title="Le tue stanze, i giocatori, il bestiario">🎲 Pannello master</button>
+    <button type="button" id="open-staff" class="hidden" title="Account, stanze, statistiche e registro">🛡️ Pannello staff</button>
     <form id="join" style="display:flex; gap:4px;"><input id="join-code" placeholder="Codice d'invito" size="10"><button>Entra</button></form>
     <form id="create" style="display:flex; gap:4px;"><input id="create-name" placeholder="Nuova stanza (master)" size="16"><button>Crea</button></form>
     <button type="button" id="logout" class="link">Esci</button>
@@ -185,12 +211,52 @@
 </section>
 <section id="staff" class="hidden">
   <p><button type="button" class="link" id="staff-back">← Torna al gioco</button></p>
-  <h2>Gestione account</h2>
-  <p class="muted">Primo pezzo del pannello di amministrazione. Puoi agire solo sugli account di livello inferiore al tuo (l'admin anche sugli altri admin), mai sul tuo.</p>
+  <div class="tabs" id="staff-tabs" style="max-width:640px">
+    <button type="button" data-tab="riepilogo">📊 Riepilogo</button>
+    <button type="button" data-tab="account">👥 Account</button>
+    <button type="button" data-tab="stanze">🏰 Stanze</button>
+    <button type="button" data-tab="registro">📜 Registro</button>
+  </div>
   <span id="staff-err" class="err"></span>
-  <table><thead><tr><th>Account</th><th>Livello</th><th>Stato</th><th></th></tr></thead><tbody id="staff-users"></tbody></table>
-  <h2>Registro</h2>
-  <div id="staff-log" class="muted"></div>
+  <div data-pane="riepilogo"><h2>Riepilogo</h2><div class="kpis" id="staff-kpis"></div></div>
+  <div data-pane="account">
+    <h2>Account</h2>
+    <p class="muted">Puoi agire solo sugli account di livello inferiore al tuo (l'admin anche sugli altri admin), mai sul tuo.</p>
+    <div class="toolbar"><input id="staff-search" placeholder="Cerca per nome" size="20">
+      <select id="staff-filter"><option value="">tutti i livelli</option><option value="sospesi">solo sospesi</option></select></div>
+    <table><thead><tr><th>Account</th><th>Livello</th><th>Stato</th><th></th></tr></thead><tbody id="staff-users"></tbody></table>
+  </div>
+  <div data-pane="stanze">
+    <h2>Tutte le stanze</h2>
+    <p class="muted">Chiudere una stanza la rende di sola lettura (si riapre quando vuoi). "Gestisci" apre la stanza nel pannello del master.</p>
+    <table><thead><tr><th>Stanza</th><th>Master</th><th>Giocatori</th><th>Ultima attività</th><th></th></tr></thead><tbody id="staff-rooms"></tbody></table>
+  </div>
+  <div data-pane="registro"><h2>Registro dello staff</h2><div id="staff-log" class="muted"></div></div>
+</section>
+
+<section id="master" class="hidden">
+  <p><button type="button" class="link" id="master-back">← Torna al gioco</button></p>
+  <h2 style="margin-top:0">🎲 Pannello del master</h2>
+  <span id="master-err" class="err"></span>
+  <div class="panel-grid">
+    <div>
+      <div class="roomlist" id="master-rooms"></div>
+      <p class="muted">Per aprire una stanza nuova usa "Nuova stanza" in alto nel gioco.</p>
+    </div>
+    <div id="master-detail"><p class="muted">Scegli una stanza a sinistra.</p></div>
+  </div>
+  <h2>📖 Bestiario: mostri e PNG</h2>
+  <p class="muted">Le schede di base vengono dall'SRD 5.2 (puoi copiarle e cambiarle). I PF scritti come formula, es. 2d8+2, si tirano ogni volta che schieri il mostro.</p>
+  <form class="tpl card" id="tpl-form">
+    <label>Tipo<select id="tpl-kind"><option value="mostro">👹 Mostro</option><option value="png">🧑 PNG</option></select></label>
+    <label>Nome<input id="tpl-name" maxlength="30" required placeholder="es. Cultista"></label>
+    <label>PF<input id="tpl-hp" maxlength="20" placeholder="2d8+2"></label>
+    <label>CA<input id="tpl-ac" type="number" min="1" max="40" placeholder="12"></label>
+    <label>Iniziativa<input id="tpl-init" type="number" min="-10" max="20" value="0"></label>
+    <label class="wide">Note (attacchi, tratti, cosa sa il PNG)<input id="tpl-notes" maxlength="500"></label>
+    <div style="display:flex; gap:6px"><button id="tpl-save">Aggiungi</button><button type="button" class="sec hidden" id="tpl-cancel">Annulla</button></div>
+  </form>
+  <table><thead><tr><th>Scheda</th><th>PF</th><th>CA</th><th>Init.</th><th>Note</th><th></th></tr></thead><tbody id="tpl-list"></tbody></table>
 </section>
 <div id="banner" class="hidden"></div>
 
@@ -202,9 +268,9 @@ let me = null, ws = null, roomId = null, lastId = 0, members = [], online = [], 
 let combat = null, effects = [], role = "giocatore";
 const seen = new Set();
 
-async function api(path, body) {
+async function api(path, body, method) {
   const res = await fetch(path, {
-    method: body ? "POST" : "GET",
+    method: method || (body ? "POST" : "GET"),
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -239,7 +305,10 @@ $("login-form").addEventListener("submit", async (e) => {
   } catch (e) { $("login-err").textContent = e.message; }
 });
 
-function show(id) { for (const s of ["login", "pg", "game", "staff"]) $(s).classList.toggle("hidden", s !== id); }
+function show(id) {
+  for (const s of ["login", "pg", "game", "staff", "master"]) $(s).classList.toggle("hidden", s !== id);
+  if (id !== "master") clearInterval(masterTimer);
+}
 
 // ---------- Livello dell'account e permessi ----------
 // Il server controlla sempre i permessi: qui servono solo a mostrare o nascondere i tasti.
@@ -255,6 +324,7 @@ function renderAccount() {
   $("create").classList.toggle("hidden", !can("stanze.crea"));
   $("pg-skip-p").classList.toggle("hidden", !can("stanze.crea"));
   $("open-staff").classList.toggle("hidden", !can("utenti.vedi"));
+  $("open-master").classList.toggle("hidden", !can("pannello.master") && !can("stanze.gestisci"));
 }
 
 async function logout() {
@@ -476,7 +546,7 @@ async function enterGame(selectRoom) {
   $("me-pg").textContent = myPg ? `🧙 ${myPg.name}` : "senza personaggio (solo master)";
   const sel = $("rooms"); sel.textContent = "";
   for (const r of info.stanze) {
-    const o = document.createElement("option"); o.value = r.id; o.textContent = `${r.name} (${r.role})`; sel.append(o);
+    const o = document.createElement("option"); o.value = r.id; o.textContent = `${r.name} (${r.role})${r.closedAt ? " 🔒" : ""}`; sel.append(o);
   }
   if (!info.stanze.length) { const o = document.createElement("option"); o.textContent = "nessuna stanza: entra con un codice"; o.value = ""; sel.append(o); }
   if (selectRoom) sel.value = String(selectRoom);
@@ -519,6 +589,8 @@ function handle(m) {
     $("invite").textContent = m.stanza.inviteCode ? "codice d'invito: " + m.stanza.inviteCode : "";
     members = m.membri; online = m.online; chars = new Map(m.personaggi.map((p) => [p.id, p]));
     role = m.stanza.ruolo; combat = m.combattimento; effects = m.effetti;
+    $("msg").disabled = !!m.stanza.closedAt;
+    $("msg").placeholder = m.stanza.closedAt ? "🔒 Stanza chiusa: si può leggere ma non scrivere" : "Scrivi un messaggio o un comando, es. /prova furtività";
     m.eventi.forEach(addEvent); renderSide(); renderCombat();
   } else if (m.type === "evento" && m.evento.roomId === roomId) { addEvent(m.evento); }
   else if (m.type === "personaggio" && m.stanza === roomId) { chars.set(m.personaggio.id, m.personaggio); renderSide(); renderCombat(); }
@@ -530,6 +602,10 @@ function handle(m) {
   } else if (m.type === "combattimento" && m.stanza === roomId) { combat = m.combattimento; effects = m.effetti; renderCombat(); }
   else if (m.type === "notifica" && m.stanza === roomId) { notify(m.titolo, m.testo); }
   else if (m.type === "account") { me = m.utente; renderAccount(); addEvent({ id: 0, kind: "sistema", text: `Il tuo account ora è di livello ${ROLE_LABELS[me.role]}` }); }
+  else if (m.type === "uscito") {
+    if (m.stanza === roomId) { roomId = null; $("log").textContent = ""; }
+    addEvent({ id: 0, kind: "sistema", text: "⚠️ " + m.messaggio }); enterGame();
+  }
   else if (m.type === "errore") { addEvent({ id: 0, kind: "sistema", text: "⚠️ " + m.messaggio }); }
 }
 
@@ -568,10 +644,35 @@ function renderSide() {
   }
 }
 
-// ---------- Gestione account (moderatori e admin) ----------
+// ---------- Pannello staff (moderatori e admin) ----------
+// Ogni scheda compare solo a chi ha il permesso: il moderatore vede account e registro,
+// l'admin anche riepilogo e tutte le stanze. Il server ricontrolla comunque ogni azione.
 
-$("open-staff").addEventListener("click", () => { show("staff"); loadStaff(); });
-$("staff-back").addEventListener("click", () => show("game"));
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const button = (label, onClick, cls = "mini") => { const b = el("button", { type: "button", textContent: label, className: cls }); b.addEventListener("click", onClick); return b; };
+// SQLite salva l'ora in UTC senza "Z": la mostriamo nell'ora locale.
+const when = (t) => (t ? new Date(t.includes("T") ? t : t.replace(" ", "T") + "Z").toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }) : "—");
+const rankOf = (r) => Object.keys(ROLE_LABELS).indexOf(r);
+let staffTab = null, staffUsers = [], permLabels = null, openPerms = new Set();
+
+const STAFF_TABS = { riepilogo: "pannello.admin", account: "utenti.vedi", stanze: "stanze.gestisci", registro: "utenti.vedi" };
+$("open-staff").addEventListener("click", () => { show("staff"); setStaffTab(staffTab); });
+$("staff-back").addEventListener("click", () => enterGame(roomId));
+for (const b of $("staff-tabs").querySelectorAll("button")) b.addEventListener("click", () => setStaffTab(b.dataset.tab));
+$("staff-search").addEventListener("input", renderStaffUsers);
+$("staff-filter").addEventListener("change", renderStaffUsers);
+
+function setStaffTab(tab) {
+  const allowed = Object.keys(STAFF_TABS).filter((t) => can(STAFF_TABS[t]));
+  if (!allowed.includes(tab)) tab = allowed[0];
+  staffTab = tab;
+  for (const b of $("staff-tabs").querySelectorAll("button")) {
+    b.classList.toggle("hidden", !allowed.includes(b.dataset.tab));
+    b.classList.toggle("on", b.dataset.tab === tab);
+  }
+  for (const p of document.querySelectorAll("#staff [data-pane]")) p.classList.toggle("hidden", p.dataset.pane !== tab);
+  loadStaff();
+}
 
 async function staffAction(path, body) {
   $("staff-err").textContent = "";
@@ -580,60 +681,329 @@ async function staffAction(path, body) {
 }
 
 async function loadStaff() {
-  let users, log;
-  try { [users, log] = await Promise.all([api("/api/admin/utenti"), api("/api/admin/registro")]); }
-  catch (e) { return void ($("staff-err").textContent = e.message); }
-  const rank = (r) => Object.keys(ROLE_LABELS).indexOf(r);
+  $("staff-err").textContent = "";
+  try {
+    if (staffTab === "riepilogo") renderKpis(await api("/api/admin/statistiche"));
+    if (staffTab === "account") {
+      if (!permLabels) permLabels = (await api("/api/permessi")).permessi;
+      staffUsers = await api("/api/admin/utenti"); renderStaffUsers();
+    }
+    if (staffTab === "stanze") renderStaffRooms(await api("/api/admin/stanze"));
+    if (staffTab === "registro") renderLog($("staff-log"), await api("/api/admin/registro"));
+  } catch (e) { $("staff-err").textContent = e.message; }
+}
+
+function renderKpis(st) {
+  const box = $("staff-kpis"); box.textContent = "";
+  const kpi = (n, label) => box.append(el("div", {}, el("b", { textContent: n }), el("span", { textContent: label })));
+  kpi(st.accounts, `account (${st.byRole.giocatore} giocatori, ${st.byRole.master} master, ${st.byRole.moderatore} moderatori, ${st.byRole.admin} admin)`);
+  kpi(st.suspended, "account sospesi");
+  kpi(st.characters, "personaggi");
+  kpi(st.rooms.open, `stanze aperte (${st.rooms.closed} chiuse)`);
+  kpi(st.combats, "combattimenti in corso");
+  kpi(st.eventsLastDay, "messaggi e comandi nelle ultime 24 ore");
+  kpi(st.activeLastDay, "account che hanno giocato nelle ultime 24 ore");
+}
+
+function renderStaffUsers() {
+  const q = $("staff-search").value.trim().toLowerCase(), f = $("staff-filter").value;
   const tbody = $("staff-users"); tbody.textContent = "";
-  for (const u of users) {
-    const tr = document.createElement("tr");
-    const canAct = u.id !== me.id && (me.role === "admin" || rank(u.role) < rank(me.role));
-    const name = document.createElement("td"); name.textContent = u.name + " ";
+  for (const u of staffUsers) {
+    if (q && !u.name.toLowerCase().includes(q)) continue;
+    if (f === "sospesi" && !u.suspended) continue;
+    const canAct = u.id !== me.id && (me.role === "admin" || rankOf(u.role) < rankOf(me.role));
+    const name = el("td", { textContent: u.name + " " });
+    name.append(el("div", { className: "muted", textContent: "dal " + when(u.createdAt) }));
     const extra = Object.entries(u.overrides).map(([p, g]) => (g ? "+" : "−") + p).join(", ");
-    if (extra) { const x = document.createElement("div"); x.className = "muted"; x.textContent = "eccezioni: " + extra; name.append(x); }
-    const lvl = document.createElement("td");
+    if (extra) name.append(el("div", { className: "muted", textContent: "eccezioni: " + extra }));
+    const lvl = el("td");
     if (can("utenti.ruoli") && canAct) {
-      const sel = document.createElement("select");
+      const sel = el("select");
       for (const [id, label] of Object.entries(ROLE_LABELS)) {
-        if (me.role !== "admin" && rank(id) >= rank(me.role)) continue;
-        const o = document.createElement("option"); o.value = id; o.textContent = label; sel.append(o);
+        if (me.role !== "admin" && rankOf(id) >= rankOf(me.role)) continue;
+        sel.append(el("option", { value: id, textContent: label }));
       }
       sel.value = u.role;
       sel.addEventListener("change", () => staffAction(`/api/admin/utenti/${u.id}/ruolo`, { ruolo: sel.value }));
       lvl.append(sel);
     } else lvl.append(badge(u.role));
-    const st = document.createElement("td");
+    const st = el("td");
     if (u.suspended) {
-      const s = document.createElement("span"); s.className = "sosp";
-      s.textContent = "sospeso " + (u.suspended.until ? "fino al " + new Date(u.suspended.until).toLocaleString("it-IT") : "a tempo indeterminato") + (u.suspended.reason ? ": " + u.suspended.reason : "");
-      st.append(s);
+      st.append(el("span", { className: "sosp", textContent: "sospeso " + (u.suspended.until ? "fino al " + when(u.suspended.until) : "a tempo indeterminato") + (u.suspended.reason ? ": " + u.suspended.reason : "") }));
     } else st.textContent = "attivo";
-    const act = document.createElement("td");
+    const act = el("td");
     if (can("utenti.sospendi") && canAct) {
-      const b = document.createElement("button"); b.type = "button";
-      if (u.suspended) { b.textContent = "Riattiva"; b.addEventListener("click", () => staffAction(`/api/admin/utenti/${u.id}/riattiva`, {})); }
-      else {
-        b.textContent = "Sospendi";
-        b.addEventListener("click", () => {
-          const giorni = prompt(`Per quanti giorni sospendere ${u.name}? (vuoto = a tempo indeterminato)`, "7");
-          if (giorni === null) return;
-          const motivo = prompt("Motivo (facoltativo)", "") || null;
-          staffAction(`/api/admin/utenti/${u.id}/sospendi`, { giorni: giorni.trim() ? Number(giorni) : null, motivo });
-        });
-      }
-      act.append(b);
+      if (u.suspended) act.append(button("Riattiva", () => staffAction(`/api/admin/utenti/${u.id}/riattiva`, {})));
+      else act.append(button("Sospendi", () => {
+        const giorni = prompt(`Per quanti giorni sospendere ${u.name}? (vuoto = a tempo indeterminato)`, "7");
+        if (giorni === null) return;
+        const motivo = prompt("Motivo (facoltativo)", "") || null;
+        staffAction(`/api/admin/utenti/${u.id}/sospendi`, { giorni: giorni.trim() ? Number(giorni) : null, motivo });
+      }));
     }
-    tr.append(name, lvl, st, act); tbody.append(tr);
+    if (can("utenti.ruoli") && canAct) {
+      act.append(" ", button(openPerms.has(u.id) ? "Chiudi permessi" : "Permessi", () => { openPerms.has(u.id) ? openPerms.delete(u.id) : openPerms.add(u.id); renderStaffUsers(); }, "mini sec"));
+    }
+    act.append(" ", button("Registro", () => showUserLog(u), "mini sec"));
+    tbody.append(el("tr", {}, name, lvl, st, act));
+    if (openPerms.has(u.id)) tbody.append(permRow(u));
   }
-  const lg = $("staff-log"); lg.textContent = "";
+  if (!tbody.children.length) tbody.append(el("tr", {}, el("td", { colSpan: 4, className: "muted", textContent: "Nessun account trovato." })));
+}
+
+/** Eccezioni al livello per un account: per ogni permesso "come da livello", "concesso" o "tolto". */
+function permRow(u) {
+  const grid = el("div", { className: "perm-grid" });
+  for (const [perm, label] of Object.entries(permLabels)) {
+    const sel = el("select");
+    const has = u.permissions.includes(perm);
+    sel.append(el("option", { value: "", textContent: "come da livello" + (perm in u.overrides ? "" : has ? " (sì)" : " (no)") }),
+      el("option", { value: "1", textContent: "✅ concesso" }), el("option", { value: "0", textContent: "⛔ tolto" }));
+    sel.value = perm in u.overrides ? (u.overrides[perm] ? "1" : "0") : "";
+    sel.addEventListener("change", () => staffAction(`/api/admin/utenti/${u.id}/permessi`, { permesso: perm, concesso: sel.value === "" ? null : sel.value === "1" }));
+    grid.append(el("span", { textContent: `${label} ` }, el("code", { className: "muted", textContent: perm })), sel);
+  }
+  return el("tr", {}, el("td", { colSpan: 4 }, grid));
+}
+
+async function showUserLog(u) {
+  setStaffTab("registro");
+  try { renderLog($("staff-log"), await api(`/api/admin/registro?utente=${u.id}`), `Solo ${u.name} · `); } catch (e) { $("staff-err").textContent = e.message; }
+}
+
+function renderLog(box, log, filter) {
+  box.textContent = "";
+  if (filter) box.append(el("p", {}, filter, button("mostra tutto", () => loadStaff(), "link")));
   for (const e of log) {
-    const d = document.createElement("div");
-    // SQLite salva l'ora in UTC: la mostriamo nell'ora locale.
-    const when = new Date(e.createdAt.replace(" ", "T") + "Z").toLocaleString("it-IT");
-    d.textContent = `${when} · ${e.actorName ?? "riga di comando"} → ${e.targetName ?? "?"} · ${e.action}: ${e.detail}`;
-    lg.append(d);
+    const where = e.roomName ? ` [${e.roomName}]` : "";
+    const who = e.targetName ? ` → ${e.targetName}` : "";
+    box.append(el("div", { textContent: `${when(e.createdAt)} · ${e.actorName ?? "riga di comando"}${who}${where} · ${e.action}: ${e.detail}` }));
   }
-  if (!log.length) lg.textContent = "Ancora nessuna azione.";
+  if (!log.length) box.append("Ancora nessuna azione.");
+}
+
+function renderStaffRooms(list) {
+  const tbody = $("staff-rooms"); tbody.textContent = "";
+  for (const r of list) {
+    const name = el("td", { textContent: r.name + " " });
+    if (r.closedAt) name.append(el("span", { className: "pill closed", textContent: "chiusa" }));
+    if (r.combat) name.append(el("span", { className: "pill fight", textContent: "⚔️ " + r.combat }));
+    name.append(el("div", { className: "muted", textContent: `codice ${r.inviteCode} · aperta il ${when(r.createdAt)}` }));
+    const act = el("td", {}, button("Gestisci", () => openMaster(r.id)), " ",
+      r.closedAt ? button("Riapri", () => staffAction(`/api/master/stanze/${r.id}/riapri`, {}), "mini sec")
+                 : button("Chiudi", () => confirm(`Chiudere "${r.name}"? Si potrà leggere ma non scrivere.`) && staffAction(`/api/master/stanze/${r.id}/chiudi`, {}), "mini sec"));
+    tbody.append(el("tr", {}, name, el("td", { textContent: r.masterName ?? "—" }), el("td", { textContent: r.players }), el("td", { textContent: when(r.lastActivity) }), act));
+  }
+  if (!list.length) tbody.append(el("tr", {}, el("td", { colSpan: 5, className: "muted", textContent: "Ancora nessuna stanza." })));
+}
+
+// ---------- Pannello del master ----------
+// Le tue stanze (codice, giocatori, combattimento, registro) e il bestiario di mostri e PNG.
+// I comandi di gioco (PE, danni, avanti...) passano dalla chat come se li scrivessi tu: restano nella cronologia.
+
+let masterRooms = [], masterRoom = null, masterData = null, templates = [], editing = null, masterTimer = null;
+
+$("open-master").addEventListener("click", () => openMaster(null));
+$("master-back").addEventListener("click", () => enterGame(roomId));
+
+async function openMaster(id) {
+  show("master");
+  $("master-err").textContent = "";
+  clearInterval(masterTimer);
+  // Aggiorna da solo ogni 5 secondi: PF, turni e giocatori cambiano mentre si gioca.
+  masterTimer = setInterval(() => masterRoom && loadMasterRoom(), 5000);
+  try {
+    masterRooms = can("pannello.master") ? await api("/api/master/stanze") : [];
+    templates = can("pannello.master") ? await api("/api/master/bestiario") : [];
+  } catch (e) { $("master-err").textContent = e.message; }
+  if (id) masterRoom = id;
+  else if (!masterRooms.some((r) => r.id === masterRoom)) masterRoom = masterRooms[0]?.id ?? null;
+  renderMasterRooms(); renderTemplates();
+  if (masterRoom) loadMasterRoom(); else $("master-detail").textContent = "Non sei master di nessuna stanza: aprine una dal gioco.";
+}
+
+function renderMasterRooms() {
+  const box = $("master-rooms"); box.textContent = "";
+  const list = [...masterRooms];
+  if (masterData && !list.some((r) => r.id === masterData.stanza.id)) list.push(masterData.stanza); // stanza aperta dall'admin
+  for (const r of list) {
+    const b = button("", () => { masterRoom = r.id; renderMasterRooms(); loadMasterRoom(); }, r.id === masterRoom ? "on" : "");
+    b.append(el("b", { textContent: r.name }), el("small", { textContent: `${r.players} giocatori${r.closedAt ? " · chiusa" : ""}${r.combat ? " · ⚔️ " + r.combat : ""}` }));
+    box.append(b);
+  }
+}
+
+async function loadMasterRoom() {
+  try { masterData = await api(`/api/master/stanze/${masterRoom}`); $("master-err").textContent = ""; }
+  catch (e) { $("master-err").textContent = e.message; return; }
+  const i = masterRooms.findIndex((r) => r.id === masterData.stanza.id);
+  if (i >= 0) masterRooms[i] = masterData.stanza;
+  renderMasterRooms(); renderMasterDetail(); renderTemplates();
+}
+
+async function masterAction(path, body) {
+  $("master-err").textContent = "";
+  try { await api(path, body); } catch (e) { $("master-err").textContent = e.message; }
+  await loadMasterRoom();
+}
+
+/** Scrive in chat nella stanza del pannello (solo se ne sei il master: l'admin che non è nella stanza non può). */
+const iAmMaster = () => masterData?.membri.some((m) => m.userId === me.id && m.role === "master");
+function masterSay(testo) { return masterAction(`/api/stanze/${masterRoom}/scrivi`, { testo, clientId: crypto.randomUUID() }); }
+function askNumber(question, then) {
+  const v = prompt(question, ""); if (v === null) return;
+  const n = Number(v); if (!Number.isInteger(n) || n < 0) return void ($("master-err").textContent = "Serve un numero intero");
+  then(n);
+}
+
+function renderMasterDetail() {
+  const d = masterData, r = d.stanza, box = $("master-detail"); box.textContent = "";
+  const chat = iAmMaster() && !r.closedAt;
+  // Intestazione: nome, stato, codice d'invito.
+  const head = el("div", { className: "card" });
+  head.append(el("h3", { textContent: r.name + " " }, r.closedAt ? el("span", { className: "pill closed", textContent: "chiusa il " + when(r.closedAt) }) : ""));
+  head.append(el("div", { className: "toolbar" },
+    el("span", {}, "Codice d'invito: ", el("b", { textContent: r.inviteCode })),
+    button("📋 Copia", () => navigator.clipboard?.writeText(r.inviteCode), "mini sec"),
+    button("🔄 Nuovo codice", () => confirm("Il codice vecchio smetterà di funzionare (chi è già dentro resta). Continuare?") && masterAction(`/api/master/stanze/${r.id}/codice`, {}), "mini sec"),
+    button("✏️ Rinomina", () => { const n = prompt("Nuovo nome della stanza", r.name); if (n) masterAction(`/api/master/stanze/${r.id}/rinomina`, { nome: n }); }, "mini sec"),
+    r.closedAt ? button("🔓 Riapri", () => masterAction(`/api/master/stanze/${r.id}/riapri`, {}), "mini sec")
+               : button("🔒 Chiudi", () => confirm(`Chiudere "${r.name}"? Il combattimento finisce e nessuno potrà più scrivere finché non la riapri.`) && masterAction(`/api/master/stanze/${r.id}/chiudi`, {}), "mini sec"),
+    iAmMaster() ? button("💬 Apri la chat", () => enterGame(r.id), "mini") : ""));
+  head.append(el("div", { className: "muted", textContent: `Master: ${r.masterName ?? "nessuno"} · ultima attività ${when(r.lastActivity)}` }));
+  if (can("stanze.gestisci")) head.append(transferBox(r));
+  box.append(head);
+
+  // Giocatori e personaggi.
+  const pcs = new Map(d.personaggi.map((p) => [p.id, p]));
+  const tbody = el("tbody");
+  for (const m of d.membri.filter((x) => x.role !== "master")) {
+    const p = m.characterId ? pcs.get(m.characterId) : null;
+    const pg = el("td");
+    if (p) {
+      pg.append(el("b", { textContent: p.name }), ` · ${className(p.classId)} liv. ${p.level}`);
+      const bar = el("div", { className: "bar" }, el("span", { style: `width:${Math.round((100 * p.currentHp) / p.maxHp)}%` }));
+      pg.append(el("div", { className: "muted", textContent: `${p.currentHp}/${p.maxHp} PF · CA ${p.armorClass} · ${p.xp} PE` }), bar);
+    } else pg.append(el("span", { className: "muted", textContent: "senza personaggio" }));
+    const act = el("td");
+    if (p && chat) {
+      act.append(button("⭐ PE", () => askNumber(`Quanti PE dare a ${p.name}?`, (n) => masterSay(`@${p.name} /pe ${n}`)), "mini sec"), " ",
+        button("💥 Danni", () => askNumber(`Quanti danni a ${p.name}?`, (n) => masterSay(`@${p.name} /danni ${n}`)), "mini sec"), " ",
+        button("💚 Cura", () => askNumber(`Quanti PF cura ${p.name}?`, (n) => masterSay(`@${p.name} /cura ${n}`)), "mini sec"), " ");
+    }
+    act.append(button("🚪 Allontana", () => {
+      const motivo = prompt(`Allontanare ${m.userName} dalla stanza? Motivo (facoltativo)`, ""); if (motivo === null) return;
+      masterAction(`/api/master/stanze/${r.id}/espelli`, { utente: m.userId, motivo: motivo || null });
+    }, "mini sec"));
+    tbody.append(el("tr", {}, el("td", { textContent: m.userName }), pg, act));
+  }
+  if (!tbody.children.length) tbody.append(el("tr", {}, el("td", { colSpan: 3, className: "muted", textContent: "Ancora nessun giocatore: dagli il codice d'invito." })));
+  if (chat) {
+    const all = el("div", { className: "toolbar" },
+      button("⭐ PE a tutti", () => askNumber("Quanti PE a ogni personaggio?", (n) => d.personaggi.forEach((p) => masterSay(`@${p.name} /pe ${n}`))), "mini sec"),
+      button("🌙 Riposo lungo per tutti", () => d.personaggi.forEach((p) => masterSay(`@${p.name} /riposo lungo`)), "mini sec"));
+    box.append(el("h2", { textContent: "Giocatori" }), all);
+  } else box.append(el("h2", { textContent: "Giocatori" }));
+  box.append(el("table", {}, el("thead", {}, el("tr", {}, el("th", { textContent: "Account" }), el("th", { textContent: "Personaggio" }), el("th"))), tbody));
+
+  // Combattimento ed effetti.
+  box.append(el("h2", { textContent: "Combattimento" }), combatBox(d, chat, pcs));
+
+  // Registro della stanza.
+  const log = el("div", { className: "muted" }); renderLog(log, d.registro);
+  box.append(el("h2", { textContent: "Registro della stanza" }), log);
+}
+
+function transferBox(r) {
+  const sel = el("select", {}, el("option", { value: "", textContent: "Cambia master…" }));
+  api("/api/admin/utenti").then((users) => {
+    for (const u of users) if (u.permissions.includes("stanze.crea") && u.id !== r.masterId && !u.suspended) sel.append(el("option", { value: u.id, textContent: `${u.name} (${ROLE_LABELS[u.role]})` }));
+  }).catch(() => {});
+  sel.addEventListener("change", () => {
+    if (!sel.value) return;
+    const name = sel.selectedOptions[0].textContent;
+    if (confirm(`Dare la stanza a ${name}? ${r.masterName ?? "Il master attuale"} uscirà dalla stanza.`)) masterAction(`/api/master/stanze/${r.id}/master`, { utente: Number(sel.value) });
+    else sel.value = "";
+  });
+  return el("div", { className: "toolbar" }, el("span", { className: "muted", textContent: "Admin:" }), sel);
+}
+
+function combatBox(d, chat, pcs) {
+  const box = el("div", { className: "card" }), c = d.combattimento;
+  const bar = el("div", { className: "toolbar" });
+  if (!c) box.append(el("p", { className: "muted", textContent: "Nessun combattimento. Schiera qualcosa dal bestiario qui sotto, poi premi Inizia." }));
+  else {
+    box.append(el("b", { textContent: c.status === "attivo" ? `Round ${c.round}` : "In preparazione" }),
+      c.timer ? el("span", { className: "muted", textContent: ` · timer ${Math.round(c.timer.seconds / 60)} min${c.timer.autoSkip ? ", salta a tempo scaduto" : ""}` }) : "");
+    for (const x of c.order) {
+      const p = x.characterId ? pcs.get(x.characterId) : null;
+      const hp = p ? `${p.currentHp}/${p.maxHp} PF` : x.hp != null ? `${x.hp}/${x.maxHp} PF` : "";
+      const row = el("div", { className: "toolbar" }, el("span", { className: "ini", textContent: x.initiative }),
+        el("span", { style: "flex:1", textContent: `${x.id === c.turnOf ? "▶ " : ""}${x.characterId ? "" : "👹 "}${x.name}${hp ? " · " + hp : ""}${x.armorClass ? " · CA " + x.armorClass : ""}${x.out ? " · " + x.out : ""}` }));
+      if (!x.characterId && chat && !x.out) {
+        row.append(button("💥", () => askNumber(`Danni a ${x.name}?`, (n) => masterSay(`@${x.name} /danni ${n}`)), "mini sec"),
+          button("💚", () => askNumber(`Cura a ${x.name}?`, (n) => masterSay(`@${x.name} /cura ${n}`)), "mini sec"));
+      }
+      const fx = d.effetti.filter((e) => (x.characterId && e.characterId === x.characterId) || e.combatantId === x.id);
+      box.append(row); if (fx.length) box.append(tags(fx));
+    }
+  }
+  if (chat) {
+    if (!c || c.status !== "attivo") bar.append(button("⚔️ Inizia", () => masterSay("/combattimento")));
+    if (c?.status === "attivo") bar.append(button("⏭ Avanti", () => masterSay("/avanti")));
+    if (c) bar.append(button("⏱ Timer", () => { const t = prompt("Minuti per turno (0 = senza timer)", "5"); if (t !== null) masterSay(Number(t) > 0 ? `/timer ${Number(t)}m` : "/timer off"); }, "mini sec"),
+      button("🏁 Termina", () => confirm("Terminare il combattimento?") && masterSay("/termina"), "mini sec"));
+    bar.append(button("✨ Effetto…", () => {
+      const t = prompt("Effetto da dare, come in chat: nome, durata e bersaglio. Es.: avvelenato 3 round @Goblin 1", ""); if (t) masterSay(`/effetto ${t}`);
+    }, "mini sec"));
+  } else if (!iAmMaster()) bar.append(el("span", { className: "muted", textContent: "Solo il master della stanza può dare comandi di gioco." }));
+  const rest = d.effetti.filter((e) => !c || !c.order.some((x) => (x.characterId && e.characterId === x.characterId) || e.combatantId === x.id));
+  if (rest.length) { box.append(el("div", { className: "muted", textContent: "Fuori combattimento:" })); rest.forEach((e) => box.append(el("div", { textContent: e.targetName + ":" }, tags([e])))); }
+  box.append(bar);
+  return box;
+}
+
+// ---------- Bestiario ----------
+
+function renderTemplates() {
+  const tbody = $("tpl-list"); tbody.textContent = "";
+  const canDeploy = masterData && !masterData.stanza.closedAt;
+  for (const t of templates) {
+    const name = el("td", { textContent: `${t.kind === "png" ? "🧑" : "👹"} ${t.name} ` }, t.mine ? "" : el("span", { className: "pill", textContent: "SRD" }));
+    const act = el("td");
+    if (canDeploy) {
+      const n = el("input", { type: "number", min: 1, max: 20, value: 1, style: "width:56px", title: `Quanti schierarne in ${masterData.stanza.name}` });
+      act.append(n, " ", button("⚔️ Schiera", () => masterAction(`/api/master/stanze/${masterRoom}/schiera`, { scheda: t.id, quanti: Number(n.value) || 1 })), " ");
+    }
+    if (t.kind === "png" && iAmMaster() && canDeploy) act.append(button("🗣️ Fai parlare", () => { const x = prompt(`Cosa dice ${t.name}?`, ""); if (x) masterSay(`🗣️ ${t.name}: «${x}»`); }, "mini sec"), " ");
+    if (t.mine) act.append(button("✏️", () => editTemplate(t), "mini sec"), " ", button("🗑", () => confirm(`Cancellare ${t.name} dal bestiario?`) && deleteTemplate(t), "mini sec"));
+    else act.append(button("Copia", () => editTemplate({ ...t, id: null, name: t.name + " capo" }), "mini sec"));
+    tbody.append(el("tr", {}, name, el("td", { textContent: t.hp ?? "—" }), el("td", { textContent: t.armorClass ?? "—" }), el("td", { textContent: fmt(t.initBonus) }), el("td", { className: "muted", textContent: t.notes }), act));
+  }
+}
+
+function editTemplate(t) {
+  editing = t.id;
+  $("tpl-kind").value = t.kind; $("tpl-name").value = t.name; $("tpl-hp").value = t.hp ?? ""; $("tpl-ac").value = t.armorClass ?? "";
+  $("tpl-init").value = t.initBonus; $("tpl-notes").value = t.notes;
+  $("tpl-save").textContent = editing ? "Salva" : "Aggiungi"; $("tpl-cancel").classList.remove("hidden");
+  $("tpl-name").focus();
+}
+function resetTemplateForm() {
+  editing = null; $("tpl-form").reset(); $("tpl-init").value = 0;
+  $("tpl-save").textContent = "Aggiungi"; $("tpl-cancel").classList.add("hidden");
+}
+$("tpl-cancel").addEventListener("click", resetTemplateForm);
+$("tpl-form").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("master-err").textContent = "";
+  const body = { tipo: $("tpl-kind").value, nome: $("tpl-name").value, pf: $("tpl-hp").value.trim() || null,
+    ca: $("tpl-ac").value ? Number($("tpl-ac").value) : null, iniziativa: Number($("tpl-init").value) || 0, note: $("tpl-notes").value };
+  try { await api(editing ? `/api/master/bestiario/${editing}` : "/api/master/bestiario", body); resetTemplateForm(); templates = await api("/api/master/bestiario"); renderTemplates(); }
+  catch (err) { $("master-err").textContent = err.message; }
+});
+async function deleteTemplate(t) {
+  try { await api(`/api/master/bestiario/${t.id}`, undefined, "DELETE"); templates = await api("/api/master/bestiario"); renderTemplates(); }
+  catch (e) { $("master-err").textContent = e.message; }
 }
 
 // ---------- Combattimento ----------

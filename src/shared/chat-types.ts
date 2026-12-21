@@ -33,9 +33,59 @@ export interface AccountLogEntry {
   actorName: string | null;
   targetId: number | null;
   targetName: string | null;
+  /** Stanza interessata, per le azioni sulle stanze (chiusura, giocatore allontanato...). */
+  roomId: number | null;
+  roomName: string | null;
   action: string;
   detail: string;
   createdAt: string;
+}
+
+// ---------- Pannelli di gestione (master e admin) ----------
+
+/** Scheda del bestiario: un mostro o un PNG pronto da schierare. */
+export interface MonsterTemplate {
+  id: number;
+  kind: "mostro" | "png";
+  name: string;
+  /** Formula dei PF (tirata a ogni schieramento), es. "2d8+2", oppure un numero. */
+  hp: string | null;
+  armorClass: number | null;
+  initBonus: number;
+  notes: string;
+  /** false = scheda di base (SRD), uguale per tutti i master: si copia ma non si modifica. */
+  mine: boolean;
+}
+
+/** Stanza come la vedono il pannello del master e quello dell'admin. */
+export interface ManagedRoom {
+  id: number;
+  name: string;
+  inviteCode: string;
+  /** null = aperta; altrimenti data di chiusura (la stanza si legge ma non ci si scrive). */
+  closedAt: string | null;
+  masterId: number | null;
+  masterName: string | null;
+  players: number;
+  /** Stato del combattimento aperto, se c'è. */
+  combat: "preparazione" | "attivo" | null;
+  /** Ultimo evento scritto nella stanza (UTC, formato SQLite). */
+  lastActivity: string | null;
+  createdAt: string;
+}
+
+/** Numeri del gioco per il pannello dell'admin. */
+export interface AdminStats {
+  accounts: number;
+  byRole: Record<AccountRole, number>;
+  suspended: number;
+  characters: number;
+  rooms: { open: number; closed: number };
+  combats: number;
+  /** Messaggi e comandi scritti nelle ultime 24 ore. */
+  eventsLastDay: number;
+  /** Account che hanno scritto almeno una volta nelle ultime 24 ore. */
+  activeLastDay: number;
 }
 
 export interface Member {
@@ -119,7 +169,7 @@ export type ServerMessage =
   | { type: "account"; utente: User }
   | {
       type: "stanza";
-      stanza: { id: number; name: string; inviteCode: string | null; ruolo: string };
+      stanza: { id: number; name: string; inviteCode: string | null; ruolo: string; closedAt: string | null };
       membri: Member[];
       personaggi: Character[];
       eventi: RoomEvent[];
@@ -133,6 +183,8 @@ export type ServerMessage =
   | { type: "evento"; evento: RoomEvent }
   | { type: "personaggio"; stanza: number; personaggio: Character }
   | { type: "presenza"; stanza: number; online: number[] }
+  /** Non fai più parte della stanza (il master ti ha allontanato, o l'admin ha cambiato master). */
+  | { type: "uscito"; stanza: number; messaggio: string }
   | { type: "scrivendo"; stanza: number; utente: number }
   | { type: "inviato"; clientId: string; evento: number; nuovo: boolean }
   | { type: "errore"; messaggio: string; clientId?: string }
@@ -161,6 +213,8 @@ export interface MyRoom {
   createdBy: number;
   createdAt: string;
   role: Role;
+  /** null = aperta. */
+  closedAt: string | null;
 }
 
 export interface MeResponse {
